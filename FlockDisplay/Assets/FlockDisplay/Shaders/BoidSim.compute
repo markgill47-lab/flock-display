@@ -1,0 +1,340 @@
+// Flock Display simulation. Every kernel lives in this file.
+// Per step: ClearCounts -> CountBoids -> prefix sum (ScanCells, ScanLevel*, ScanTop, AddOffsets) -> Scatter -> Steer.
+
+#pragma kernel InitBoids
+#pragma kernel ClearCounts
+#pragma kernel CountBoids
+#pragma kernel ScanCells
+#pragma kernel ScanLevel
+#pragma kernel ScanTop
+#pragma kernel AddOffsets
+#pragma kernel Scatter
+#pragma kernel Steer
+#pragma kernel InjectNonFinite
+
+#include "BoidTypes.hlsl"
+
+#define EPS        1e-5
+#define DT         (1.0 / 60.0)
+#define SCAN_BLOCK 64u
+
+RWStructuredBuffer<Boid> _BoidsA;        // current state
+RWStructuredBuffer<Boid> _BoidsB;        // sorted by grid cell
+RWStructuredBuffer<uint> _CellCounts;
+RWStructuredBuffer<uint> _CellOffsets;
+RWStructuredBuffer<uint> _ScanScratch;   // block sums for the hierarchical prefix sum
+
+StructuredBuffer<SpeciesParams> _Species;
+StructuredBuffer<float>         _Affinity;    // [a * MAX_SPECIES + b]
+StructuredBuffer<float>         _Alignment;   // [a * MAX_SPECIES + b]
+
+uint   _BoidCount;
+uint   _CellCount;
+uint   _SpeciesCount;
+uint   _FrameIndex;
+uint   _Seed;
+uint   _MaxSamplesPerCell;
+int3   _GridDims;
+float3 _GridMin;
+float  _InvCellSize;
+float3 _Radii;
+float  _BoundsStrength;
+float  _NoiseAmplitude;
+
+// Prefix sum uniforms.
+uint  _ScanSrcOffset;
+uint  _ScanSrcCount;
+uint  _ScanDstOffset;
+uint4 _LevelOffsets;   // start of each block-sum level inside _ScanScratch
+uint  _LevelCount;     // 1..4
+
+// ---------------------------------------------------------------- random
+
+uint Pcg(uint v)
+{
+    uint s = v * 747796405u + 2891336453u;
+    uint w = ((s >> ((s >> 28u) + 4u)) ^ s) * 277803737u;
+    return (w >> 22u) ^ w;
+}
+
+uint Hash3(uint a, uint b, uint c)
+{
+    return Pcg(a ^ Pcg(b ^ Pcg(c)));
+}
+
+float U01(uint h)
+{
+    return (h >> 8u) * (1.0 / 16777216.0);
+}
+
+float3 RandomUnit(uint h)
+{
+    float z   = 1.0 - 2.0 * U01(h);
+    float phi = 6.28318530718 * U01(Pcg(h ^ 0x68E31DA4u));
+    float r   = sqrt(max(0.0, 1.0 - z * z));
+    return float3(r * cos(phi), r * sin(phi), z);
+}
+
+// Uniform point inside the ellipsoid, random heading at minSpeed.
+Boid RandomBoid(uint h, uint species)
+{
+    float3 dir = RandomUnit(h);
+    float  rad = pow(U01(Pcg(h ^ 0x9E3779B9u)), 1.0 / 3.0);
+
+    Boid b;
+    b.position = dir * rad * _Radii;
+    b.species  = species;
+    b.velocity = RandomUnit(Pcg(h + 0x85EBCA6Bu)) * _Species[species].minSpeed;
+    b.pad      = 0;
+    return b;
+}
+
+// ---------------------------------------------------------------- grid
+
+int3 CellCoord(float3 p)
+{
+    int3 c = (int3)floor((p - _GridMin) * _InvCellSize);
+    return clamp(c, int3(0, 0, 0), _GridDims - 1);   // clamp for indexing only
+}
+
+uint CellIndex(int3 c)
+{
+    return (uint)c.x + (uint)_GridDims.x * ((uint)c.y + (uint)_GridDims.y * (uint)c.z);
+}
+
+bool NonFinite(float3 v)
+{
+    // Bit test instead of isfinite(): the compiler may fold isfinite away.
+    uint3 e = asuint(v) & 0x7F800000u;
+    return any(e == 0x7F800000u);
+}
+
+// ---------------------------------------------------------------- kernels
+
+[numthreads(256, 1, 1)]
+void InitBoids(uint3 id : SV_DispatchThreadID)
+{
+    uint i = id.x;
+    if (i >= _BoidCount) return;
+
+    uint species = _SpeciesCount - 1;
+    for (uint s = 0; s < _SpeciesCount; s++)
+    {
+        if (i < _Species[s].populationEnd) { species = s; break; }
+    }
+    _BoidsA[i] = RandomBoid(Hash3(i, 0x1F123BB5u, _Seed), species);
+}
+
+[numthreads(1024, 1, 1)]
+void ClearCounts(uint3 id : SV_DispatchThreadID)
+{
+    if (id.x < _CellCount) _CellCounts[id.x] = 0;
+}
+
+[numthreads(256, 1, 1)]
+void CountBoids(uint3 id : SV_DispatchThreadID)
+{
+    if (id.x >= _BoidCount) return;
+    uint cell = CellIndex(CellCoord(_BoidsA[id.x].position));
+    InterlockedAdd(_CellCounts[cell], 1u);
+}
+
+// Prefix sum, level 0. Each thread owns one block of SCAN_BLOCK cells: it writes the
+// exclusive prefix sum local to the block into _CellOffsets and the block total into _ScanScratch.
+[numthreads(64, 1, 1)]
+void ScanCells(uint3 id : SV_DispatchThreadID)
+{
+    uint first = id.x * SCAN_BLOCK;
+    if (first >= _CellCount) return;
+
+    uint sum = 0;
+    for (uint k = 0; k < SCAN_BLOCK; k++)
+    {
+        uint idx = first + k;
+        if (idx >= _CellCount) break;
+        _CellOffsets[idx] = sum;
+        sum += _CellCounts[idx];
+    }
+    _ScanScratch[_LevelOffsets.x + id.x] = sum;
+}
+
+// Prefix sum, upper levels. Same as ScanCells but in place on one level of _ScanScratch,
+// writing block totals to the next level.
+[numthreads(64, 1, 1)]
+void ScanLevel(uint3 id : SV_DispatchThreadID)
+{
+    uint first = id.x * SCAN_BLOCK;
+    if (first >= _ScanSrcCount) return;
+
+    uint sum = 0;
+    for (uint k = 0; k < SCAN_BLOCK; k++)
+    {
+        uint idx = first + k;
+        if (idx >= _ScanSrcCount) break;
+        uint v = _ScanScratch[_ScanSrcOffset + idx];
+        _ScanScratch[_ScanSrcOffset + idx] = sum;
+        sum += v;
+    }
+    _ScanScratch[_ScanDstOffset + id.x] = sum;
+}
+
+// Prefix sum, top level. At most a few thousand elements, scanned by a single thread.
+[numthreads(1, 1, 1)]
+void ScanTop(uint3 id : SV_DispatchThreadID)
+{
+    uint sum = 0;
+    for (uint k = 0; k < _ScanSrcCount; k++)
+    {
+        uint v = _ScanScratch[_ScanSrcOffset + k];
+        _ScanScratch[_ScanSrcOffset + k] = sum;
+        sum += v;
+    }
+}
+
+// Prefix sum, down sweep. Adds the scanned block offsets of every level to the local sums.
+[numthreads(1024, 1, 1)]
+void AddOffsets(uint3 id : SV_DispatchThreadID)
+{
+    uint i = id.x;
+    if (i >= _CellCount) return;
+
+    uint offset = _ScanScratch[_LevelOffsets.x + (i >> 6u)];
+    if (_LevelCount > 1) offset += _ScanScratch[_LevelOffsets.y + (i >> 12u)];
+    if (_LevelCount > 2) offset += _ScanScratch[_LevelOffsets.z + (i >> 18u)];
+    if (_LevelCount > 3) offset += _ScanScratch[_LevelOffsets.w + (i >> 24u)];
+    _CellOffsets[i] += offset;
+}
+
+// Each boid claims a slot in its cell by counting _CellCounts back down to zero.
+[numthreads(256, 1, 1)]
+void Scatter(uint3 id : SV_DispatchThreadID)
+{
+    if (id.x >= _BoidCount) return;
+    Boid b    = _BoidsA[id.x];
+    uint cell = CellIndex(CellCoord(b.position));
+    uint before;
+    InterlockedAdd(_CellCounts[cell], 0xFFFFFFFFu, before);   // -1
+    _BoidsB[_CellOffsets[cell] + before - 1u] = b;
+}
+
+// Debug builds only: overwrites _InjectCount hashed boids with NaN positions and infinite velocities,
+// to prove that the non-finite guard recovers.
+uint _InjectCount;
+
+[numthreads(64, 1, 1)]
+void InjectNonFinite(uint3 id : SV_DispatchThreadID)
+{
+    if (id.x >= _InjectCount) return;
+    uint  target = Hash3(id.x, _FrameIndex, _Seed ^ 0x2C1B3C6Du) % _BoidCount;
+    float nan    = asfloat(0x7FC00000u);
+    float inf    = asfloat(0x7F800000u);
+    _BoidsA[target].position = float3(nan, nan, nan);
+    _BoidsA[target].velocity = float3(inf, inf, inf);
+}
+
+[numthreads(256, 1, 1)]
+void Steer(uint3 id : SV_DispatchThreadID)
+{
+    uint i = id.x;
+    if (i >= _BoidCount) return;
+
+    Boid          me = _BoidsB[i];
+    uint          a  = me.species;
+    SpeciesParams sp = _Species[a];
+
+    float3 p     = me.position;
+    float3 v     = me.velocity;
+    float  speed = length(v);
+    float3 fwd   = speed > EPS ? v / speed : float3(0, 0, 1);
+
+    float3 sepSum   = 0;
+    float3 affSum   = 0;
+    float3 alignSum = 0;
+    float  affW     = 0;
+    float  alignW   = 0;
+
+    float perception2 = sp.perceptionRadius * sp.perceptionRadius;
+    int3  c           = CellCoord(p);
+
+    for (int dz = -1; dz <= 1; dz++)
+    for (int dy = -1; dy <= 1; dy++)
+    for (int dx = -1; dx <= 1; dx++)
+    {
+        int3 nc = c + int3(dx, dy, dz);
+        if (any(nc < 0) || any(nc >= _GridDims)) continue;
+
+        uint cell  = CellIndex(nc);
+        uint start = _CellOffsets[cell];
+        uint end   = (cell + 1u < _CellCount) ? _CellOffsets[cell + 1u] : _BoidCount;
+        uint n     = end - start;
+        if (n == 0) continue;
+
+        // Neighbor cap: read at most _MaxSamplesPerCell, from a hashed start that changes each frame.
+        uint samples = min(n, _MaxSamplesPerCell);
+        uint first   = (n > _MaxSamplesPerCell) ? Hash3(i, _FrameIndex, _Seed ^ cell) % n : 0u;
+
+        for (uint s = 0; s < samples; s++)
+        {
+            uint k = first + s;
+            if (k >= n) k -= n;
+            uint j = start + k;
+            if (j == i) continue;
+
+            Boid   o    = _BoidsB[j];
+            float3 diff = o.position - p;
+            float  d2   = dot(diff, diff);
+            // Written so that a non-finite neighbor (NaN distance) is skipped as well.
+            if (!(d2 < perception2 && d2 >= EPS * EPS)) continue;
+            if (NonFinite(o.velocity)) continue;
+
+            float  d   = sqrt(d2);
+            float3 dir = diff / d;
+            if (dot(fwd, dir) < sp.visionCosine) continue;
+
+            if (d < sp.separationRadius)
+                sepSum -= dir * (1.0 - d / sp.separationRadius);
+
+            uint  pair = a * MAX_SPECIES + o.species;
+            float aff  = _Affinity[pair];
+            affSum += aff * dir;
+            affW   += abs(aff);
+
+            float al = _Alignment[pair];
+            alignSum += al * o.velocity;
+            alignW   += al;
+        }
+    }
+
+    float3 accel = sp.separationWeight * sepSum
+                 + sp.cohesionWeight * affSum / max(affW, EPS);
+    if (alignW >= EPS)
+        accel += sp.alignmentWeight * (alignSum / alignW - v);
+
+    // Soft ellipsoid bounds.
+    float ql = length(p / _Radii);
+    if (ql > 1.0)
+        accel -= normalize(p) * _BoundsStrength * (ql - 1.0);
+
+    accel += _NoiseAmplitude * RandomUnit(Hash3(i, _FrameIndex, _Seed ^ 0xB5297A4Du));
+
+    float aLen = length(accel);
+    if (aLen > sp.maxForce) accel *= sp.maxForce / aLen;
+
+    v += accel * DT;
+    float s2 = length(v);
+    if (s2 > EPS) v *= clamp(s2, sp.minSpeed, sp.maxSpeed) / s2;
+    else          v = fwd * sp.minSpeed;
+    p += v * DT;
+
+    Boid result;
+    result.position = p;
+    result.species  = a;
+    result.velocity = v;
+    result.pad      = 0;
+
+    // Non-finite guard: one bad value would spread through neighbor averages.
+    if (NonFinite(p) || NonFinite(v))
+        result = RandomBoid(Hash3(i, _FrameIndex, _Seed ^ 0x51ED270Bu), min(a, _SpeciesCount - 1u));
+
+    _BoidsA[i] = result;
+}

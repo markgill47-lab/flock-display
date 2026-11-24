@@ -1,0 +1,37 @@
+# Unity generated folders
+FlockDisplay/[Ll]ibrary/
+FlockDisplay/[Tt]emp/
+FlockDisplay/[Oo]bj/
+FlockDisplay/[Bb]uild/
+FlockDisplay/[Bb]uilds/
+FlockDisplay/[Ll]ogs/
+FlockDisplay/[Uu]ser[Ss]ettings/
+FlockDisplay/[Mm]emoryCaptures/
+FlockDisplay/[Rr]ecordings/
+
+# IDE and solution files
+.vs/
+.vscode/
+.idea/
+*.csproj
+*.sln
+*.slnx
+*.suo
+*.user
+*.userprefs
+*.pidb
+*.booproj
+*.unityproj
+
+# Unity crash and build leftovers
+sysinfo.txt
+*.pdb
+*.mdb
+*.apk
+*.aab
+*.unitypackage
+crashlytics-build.properties
+
+# OS
+Thumbs.db
+.DS_Store
