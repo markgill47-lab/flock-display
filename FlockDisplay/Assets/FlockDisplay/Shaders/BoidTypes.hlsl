@@ -11,7 +11,7 @@ struct Boid            // 32 bytes
     float3 position;
     uint   species;
     float3 velocity;
-    uint   pad;
+    uint   pad;      // random identity that travels with the boid, never 0 once set. The draw shader turns it into a size.
 };
 
 struct SpeciesParams   // 48 bytes

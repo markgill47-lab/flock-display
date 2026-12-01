@@ -54,8 +54,8 @@ namespace FlockDisplay
         [SerializeField] float hueShift = 0.12f;
         [SerializeField] float minPixels = 1.5f;
         [Tooltip("Camera position as a fraction of the world radii on each axis.")]
-        [SerializeField] Vector3 cameraPosition = new Vector3(1.02f, 0.28f, 0.78f);
-        [SerializeField] Vector3 cameraEuler = new Vector3(12f, 238f, 0f);
+        [SerializeField] Vector3 cameraPosition = new Vector3(0.907f, 0.680f, 1.567f);
+        [SerializeField] Vector3 cameraEuler = new Vector3(18.6f, 215.55f, 0f);
         [SerializeField] float cameraFov = 40f;
 
         [Header("Debug")]
@@ -82,6 +82,8 @@ namespace FlockDisplay
 
         static readonly int IdIntensity = Shader.PropertyToID("_Intensity");
         static readonly int IdSpeedScale = Shader.PropertyToID("_SpeedScale");
+        static readonly int IdSizeMin = Shader.PropertyToID("_SizeMin");
+        static readonly int IdSizeMax = Shader.PropertyToID("_SizeMax");
 
         Ranges ranges;
         string rangesHash;
@@ -157,6 +159,8 @@ namespace FlockDisplay
             DrawMaterial.SetFloat("_HueShift", hueShift);
             DrawMaterial.SetFloat("_MinPixels", minPixels);
             DrawMaterial.SetFloat(IdSpeedScale, 1f);
+            DrawMaterial.SetFloat(IdSizeMin, 1f);
+            DrawMaterial.SetFloat(IdSizeMax, 1f);
 
             bool newSeed = relaunchWithNewSeed;
             relaunchWithNewSeed = false;
@@ -459,6 +463,8 @@ namespace FlockDisplay
 
             options.Tick(Time.unscaledDeltaTime);
             DrawMaterial.SetFloat(IdSpeedScale, live.boidSpeed);
+            DrawMaterial.SetFloat(IdSizeMin, live.boidSizeMin);
+            DrawMaterial.SetFloat(IdSizeMax, live.boidSizeMax);
 
             sim.Step(FrameIndex);
             FrameIndex++;

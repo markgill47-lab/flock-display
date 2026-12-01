@@ -18,9 +18,9 @@
   "alignmentSame":              { "min": 0.5, "max": 1.0 },
   "alignmentOther":             { "min": 0.0, "max": 0.2 },
 
-  "attractorCount":          { "min": 1,     "max": 3 },
-  "repellerCount":           { "min": 1,     "max": 2 },
-  "breakerCount":            { "min": 1,     "max": 1 },
+  "attractorCount":          { "min": 3,     "max": 3 },
+  "repellerCount":           { "min": 1,     "max": 1 },
+  "breakerCount":            { "min": 2,     "max": 2 },
   "fieldPointRadius":        { "min": 0.08,  "max": 0.45 },
   "fieldPointStrength":      { "min": 8.0,   "max": 20.0 },
   "fieldPointShell":         0.0,
@@ -30,6 +30,14 @@
   "breakerRadius":     { "min": 0.35, "max": 0.5 },
   "breakerStrength":   { "min": 60.0, "max": 100.0 },
   "breakerLegSeconds": { "min": 30.0, "max": 75.0 },
+
+  "optionDefaults": {
+    "attractorRadius": 2.67, "attractorStrength": 0.33, "attractorSpeed": 2.68,
+    "repellerRadius":  1.0,  "repellerStrength":  1.0,  "repellerSpeed":  1.0,
+    "breakerRadius":   2.29, "breakerStrength":   2.32, "breakerSpeed":   4.46,
+    "boidSpeed":       2.41,
+    "boidSizeMin":     0.6,  "boidSizeMax":       1.8
+  },
 
   "noiseAmplitude": 0.5,
   "boundsStrength": 20.0,

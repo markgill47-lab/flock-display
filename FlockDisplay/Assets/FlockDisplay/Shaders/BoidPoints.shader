@@ -39,6 +39,8 @@ Shader "FlockDisplay/BoidPoints"
             float _Intensity;
             float _HueShift;
             float _SpeedScale;
+            float _SizeMin;
+            float _SizeMax;
             float _MinPixels;
 
             struct Varyings
@@ -74,7 +76,10 @@ Shader "FlockDisplay/BoidPoints"
 
                 // Clamp to a minimum on-screen size; scale intensity down by the same area ratio.
                 float pixelsPerUnit = abs(UNITY_MATRIX_P._m11) * _ScreenSize.y * 0.5 / depth;
-                float size          = _Size;
+                // Each boid keeps one size for its whole life, from its identity. Squaring the random
+                // value gives many small boids and a few large ones.
+                float sizeRandom    = (b.pad >> 8) * (1.0 / 16777216.0);
+                float size          = _Size * lerp(min(_SizeMin, _SizeMax), max(_SizeMin, _SizeMax), sizeRandom * sizeRandom);
                 float intensity     = _Intensity;
                 float minSize       = _MinPixels / pixelsPerUnit;
                 if (size < minSize)

@@ -92,7 +92,7 @@ Boid RandomBoid(uint h, uint species)
     b.position = dir * rad * _Radii;
     b.species  = species;
     b.velocity = RandomUnit(Pcg(h + 0x85EBCA6Bu)) * _Species[species].minSpeed;
-    b.pad      = 0;
+    b.pad      = Pcg(h ^ 0x68E31DA4u) | 1u;
     return b;
 }
 
@@ -357,7 +357,8 @@ void Steer(uint3 id : SV_DispatchThreadID)
     result.position = p;
     result.species  = a;
     result.velocity = v;
-    result.pad      = 0;
+    // The identity travels with the boid. A boid from a checkpoint written before identities existed gets one here.
+    result.pad      = me.pad != 0u ? me.pad : (Pcg(Hash3(i, _FrameIndex, _Seed ^ 0x3C6EF372u)) | 1u);
 
     // Non-finite guard: one bad value would spread through neighbor averages.
     if (NonFinite(p) || NonFinite(v))

@@ -106,6 +106,8 @@ namespace FlockDisplay
 
             Header("Boids");
             Row("Base speed", LiveSettings.MinBoidSpeed, LiveSettings.MaxBoidSpeed, () => settings.boidSpeed, v => settings.boidSpeed = v);
+            Row("Size, smallest", LiveSettings.MinBoidSize, LiveSettings.MaxBoidSize, () => settings.boidSizeMin, v => settings.boidSizeMin = v);
+            Row("Size, largest", LiveSettings.MinBoidSize, LiveSettings.MaxBoidSize, () => settings.boidSizeMax, v => settings.boidSizeMax = v);
 
             y += 10f;
             ResetButton();
@@ -267,12 +269,12 @@ namespace FlockDisplay
             button.targetGraphic = image;
             button.onClick.AddListener(() =>
             {
-                // Back to what this run rolled. Without the saved file, later runs use their own roll again.
+                // Back to the rolled counts and the default multipliers. Without the saved file, later runs start from those too.
                 settings.ResetTo(rules);
                 LiveSettings.DeleteSaved();
                 dirty = false;
                 for (int i = 0; i < refresherCount; i++) refreshers[i]();
-                RunLog.Line("settings reset to the rolled values");
+                RunLog.Line("settings reset to the defaults");
             });
 
             var text = NewRect("Text", rect).gameObject.AddComponent<Text>();
@@ -283,7 +285,7 @@ namespace FlockDisplay
             text.fontSize = 15;
             text.color = TextColor;
             text.alignment = TextAnchor.MiddleCenter;
-            text.text = "Reset to rolled values";
+            text.text = "Reset to defaults";
             text.raycastTarget = false;
             y += 34f;
         }

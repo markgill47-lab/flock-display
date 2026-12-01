@@ -60,6 +60,8 @@ namespace FlockDisplay
         public int breakerCount;
         public float fieldPointTravel;
         public float fieldPointShell;
+        /// <summary>The options panel multipliers this run started from. Null in old run records.</summary>
+        public LiveSettings optionDefaults;
 
         public float MaxPerceptionRadius
         {
@@ -204,6 +206,7 @@ namespace FlockDisplay
             rules.breakerCount = rng.Range(ranges.breakerCount);
             rules.fieldPointTravel = ranges.fieldPointTravel;
             rules.fieldPointShell = ranges.fieldPointShell;
+            rules.optionDefaults = ranges.optionDefaults;
 
             // 8
             rules.attractors = RollPool(ref rng, ranges, FlockSim.MaxAttractors, false);

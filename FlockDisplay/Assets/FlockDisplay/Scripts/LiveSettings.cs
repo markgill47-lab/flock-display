@@ -9,7 +9,7 @@ namespace FlockDisplay
     /// kind are active (taken from the front of the pools the launch roll made). Every other value is a
     /// multiplier on what the roll gave, so the points keep their different sizes and strengths.
     /// Stored in settings.json under Application.persistentDataPath. While that file exists it applies to
-    /// every run. Without it, a run starts with the rolled counts and every multiplier at 1.
+    /// every run. Without it, a run starts with the rolled counts and the optionDefaults of ranges.json.
     /// </summary>
     [Serializable]
     public sealed class LiveSettings
@@ -18,6 +18,7 @@ namespace FlockDisplay
         public const float MinStrength = 0f, MaxStrength = 3f;
         public const float MinSpeed = 0f, MaxSpeed = 5f;
         public const float MinBoidSpeed = 0.25f, MaxBoidSpeed = 3f;
+        public const float MinBoidSize = 0.25f, MaxBoidSize = 4f;
 
         public int attractorCount;
         public float attractorRadius = 1f;
@@ -35,6 +36,9 @@ namespace FlockDisplay
         public float breakerSpeed = 1f;
 
         public float boidSpeed = 1f;
+        /// <summary>Each boid draws at a fixed size between these two multipliers of the base size.</summary>
+        public float boidSizeMin = 0.6f;
+        public float boidSizeMax = 1.8f;
 
         public static string FilePath => Path.Combine(Application.persistentDataPath, "settings.json");
 
@@ -51,13 +55,18 @@ namespace FlockDisplay
             attractorCount = rules.attractorCount;
             repellerCount = rules.repellerCount;
             breakerCount = rules.breakerCount;
-            attractorRadius = attractorStrength = attractorSpeed = 1f;
-            repellerRadius = repellerStrength = repellerSpeed = 1f;
-            breakerRadius = breakerStrength = breakerSpeed = 1f;
-            boidSpeed = 1f;
+            // The multipliers start from optionDefaults in ranges.json. Its counts are not used.
+            LiveSettings d = rules.optionDefaults ?? new LiveSettings();
+            attractorRadius = d.attractorRadius; attractorStrength = d.attractorStrength; attractorSpeed = d.attractorSpeed;
+            repellerRadius = d.repellerRadius; repellerStrength = d.repellerStrength; repellerSpeed = d.repellerSpeed;
+            breakerRadius = d.breakerRadius; breakerStrength = d.breakerStrength; breakerSpeed = d.breakerSpeed;
+            boidSpeed = d.boidSpeed;
+            boidSizeMin = d.boidSizeMin;
+            boidSizeMax = d.boidSizeMax;
+            Clamp();
         }
 
-        void Clamp()
+        public void Clamp()
         {
             attractorCount = Mathf.Clamp(attractorCount, 0, FlockSim.MaxAttractors);
             repellerCount = Mathf.Clamp(repellerCount, 0, FlockSim.MaxRepellers);
@@ -72,6 +81,8 @@ namespace FlockDisplay
             repellerSpeed = Mathf.Clamp(repellerSpeed, MinSpeed, MaxSpeed);
             breakerSpeed = Mathf.Clamp(breakerSpeed, MinSpeed, MaxSpeed);
             boidSpeed = Mathf.Clamp(boidSpeed, MinBoidSpeed, MaxBoidSpeed);
+            boidSizeMin = Mathf.Clamp(boidSizeMin, MinBoidSize, MaxBoidSize);
+            boidSizeMax = Mathf.Clamp(boidSizeMax, MinBoidSize, MaxBoidSize);
         }
 
         /// <summary>Null when there is no saved file or it cannot be read.</summary>

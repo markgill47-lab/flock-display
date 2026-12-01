@@ -204,7 +204,7 @@ The spec asks for every difference between the spec and the installed versions t
 - **Cross-species affinity.** The spec rolls it uniformly from -1.0 to 1.0. The build rolls a
   magnitude of 0.5 to 1.0 with a random sign, so every pair is a clear attraction or repulsion.
 - **Field points (new, not in the spec).** Invisible attractors and repellers of varied size
-  drift slowly through the world. A run starts with 1 to 3 attractors and 1 to 2 repellers. A
+  drift slowly through the world. A run starts with 3 attractors and 1 repeller. A
   repeller pushes boids away and clears a hollow. An attractor pulls boids to its center by
   default. `fieldPointShell` in `ranges.json` gives it an inner radius (a fraction of its reach):
   boids then collect on a shell at that radius instead of in a ball at the center. Each point
@@ -212,7 +212,7 @@ The spec asks for every difference between the spec and the installed versions t
   in `ranges.json` set the starting counts, reach, strength, swing period and travel. The CPU
   work is a few sines per frame, with no per-boid work and no allocations.
 - **Breakers (new, not in the spec).** Left alone, the attractors collect almost every boid
-  within minutes. So a run also starts with one breaker: a strong repeller that sweeps through
+  within minutes. So a run also starts with two breakers. A breaker is a strong repeller that sweeps through
   every active attractor in turn, then a point on its own path, and starts over. It moves at an
   even pace on a smooth curve and never parks on an attractor (an earlier version did, and looked
   idle). It scatters whatever has collected and the attractor fills again after it leaves. A
@@ -223,10 +223,14 @@ The spec asks for every difference between the spec and the installed versions t
   opens a panel of sliders. For attractors, repellers and breakers: the number active (0 to 4,
   0 to 4 and 0 to 2), and multipliers for radius (0.25 to 3), strength (0 to 3) and movement
   speed (0 to 5). For the boids: a multiplier for base speed (0.25 to 3) that scales every
-  species' speed limits. A multiplier of 1.00 is what the run rolled, so points keep their
-  different sizes. Changes apply at once. Closing the panel saves them to `settings.json` and
-  writes them to the log, and they then apply to every later run. "Reset to rolled values"
-  deletes that file. While the gear is hidden its canvas and event system are off. Each kind of
+  species' speed limits, and a smallest and a largest size (0.25 to 4 times the base size). Each
+  boid keeps one size between the two for its whole life, with many small boids and few large
+  ones. Size is drawing only and does not change the simulation. A multiplier of 1.00 is what the run rolled, so points keep their
+  different sizes. The multipliers start from `optionDefaults` in `ranges.json`, which holds the
+  values tuned by hand on 30 November 2026 (for example attractors 2.67 times larger and a third
+  as strong, boids 2.41 times faster). Changes apply at once. Closing the panel saves them to `settings.json` and
+  writes them to the log, and they then apply to every later run. "Reset to defaults"
+  deletes that file and goes back to the rolled counts and `optionDefaults`. While the gear is hidden its canvas and event system are off. Each kind of
   point moves on its own clock, so a speed change does not make it jump. After a resume the
   clocks restart as if the current speeds had applied from the start, so points can be in a
   different place than before the restart.
@@ -234,7 +238,7 @@ The spec asks for every difference between the spec and the installed versions t
   (green), repeller (red) and the breaker (yellow). `showFieldGizmos` on `FlockController` turns
   them off. They need the Gizmos button of the view to be on and do not exist in a built player.
 - **Camera inside the mass.** The camera is still fixed, but it no longer frames the whole ellipsoid
-  from outside. It sits near the edge of the mass and looks across it at an angle, because the
+  from outside. It sits just outside one end of the mass, above it, and looks back across it at an angle, because the
   interactions between species only read up close. `cameraPosition` (a fraction of the world radii
   per axis), `cameraEuler` and `cameraFov` on `FlockController` set it.
 - **Tuned ranges.** `ranges.json` no longer holds the spec's starting values: `perceptionRadius` is

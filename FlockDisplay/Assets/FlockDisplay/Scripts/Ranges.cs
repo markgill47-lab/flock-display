@@ -78,6 +78,12 @@ namespace FlockDisplay
         /// <summary>Seconds the breaker takes to travel from one stop to the next.</summary>
         public FloatRange breakerLegSeconds = new FloatRange(30f, 75f);
 
+        /// <summary>
+        /// The multipliers the options panel starts from and resets to. The counts in here are not used:
+        /// the starting counts come from attractorCount, repellerCount and breakerCount above.
+        /// </summary>
+        public LiveSettings optionDefaults = new LiveSettings();
+
         // Fixed, not rolled.
         public float noiseAmplitude = 0.5f;
         public float boundsStrength = 20f;
@@ -116,6 +122,8 @@ namespace FlockDisplay
             ranges.breakerLegSeconds.min = Mathf.Max(ranges.breakerLegSeconds.min, 1f);
             ranges.breakerLegSeconds.max = Mathf.Max(ranges.breakerLegSeconds.max, ranges.breakerLegSeconds.min);
             ranges.fieldPointShell = Mathf.Clamp(ranges.fieldPointShell, 0f, 0.9f);
+            if (ranges.optionDefaults == null) ranges.optionDefaults = new LiveSettings();
+            ranges.optionDefaults.Clamp();
             ranges.density = Mathf.Max(ranges.density, 1e-4f);
             return ranges;
         }
