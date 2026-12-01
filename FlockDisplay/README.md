@@ -32,14 +32,19 @@ A multi-species 3D Boids simulation that runs on the GPU, built to the spec in
 | `Assets/FlockDisplay/Scripts/Caption.cs` | The dim caption in the corner |
 | `Assets/FlockDisplay/Scripts/RunLog.cs` | The hourly log with rotation |
 | `Assets/FlockDisplay/Scripts/SleepGuard.cs` | `SetThreadExecutionState` on Windows |
-| `Assets/FlockDisplay/Editor/FlockBuild.cs` | Builds the Windows player and copies the launcher |
-| `Launcher/run.bat` | Restarts the player after a crash or a forced kill |
+| `Assets/FlockDisplay/Editor/FlockBuild.cs` | Builds the Windows and Linux players and copies the launcher |
+| `Launcher/run.bat`, `Launcher/run.sh` | Restart the player after a crash or a forced kill (Windows, Linux) |
 
 ## Building
 
 Use the menu **Flock Display > Build Player**. The player goes to `Builds/FlockDisplay/` with
 `run.bat` beside `FlockDisplay.exe`. **Build Development Player** builds to `Builds/FlockDisplay-Dev/`
 with the Profiler connection and the F9 debug key.
+
+**Build Linux Player** builds to `Builds/FlockDisplay-Linux/` with `run.sh` beside
+`FlockDisplay.x86_64`. It needs the Editor's Linux Build Support (Mono) module and uses Vulkan only.
+The Linux player has been built on Windows but not run on a Linux machine. It does not hold the
+display awake, because `SleepGuard` only does that on Windows.
 
 ## Command line
 

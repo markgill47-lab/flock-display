@@ -5,7 +5,7 @@ using UnityEngine;
 
 namespace FlockDisplay.EditorTools
 {
-    /// <summary>Builds the Windows player into Builds/ next to Assets/ and copies the launcher beside it.</summary>
+    /// <summary>Builds the Windows or Linux player into Builds/ next to Assets/ and copies the launcher beside it.</summary>
     public static class FlockBuild
     {
         const string ScenePath = "Assets/FlockDisplay/Scenes/Flock.unity";
@@ -16,8 +16,21 @@ namespace FlockDisplay.EditorTools
         [MenuItem("Flock Display/Build Development Player")]
         public static void BuildDevelopment() => Build(true);
 
-        public static string Build(bool development)
+        [MenuItem("Flock Display/Build Linux Player")]
+        public static void BuildLinuxRelease() => Build(false, BuildTarget.StandaloneLinux64);
+
+        public static string Build(bool development) => Build(development, BuildTarget.StandaloneWindows64);
+
+        public static string Build(bool development, BuildTarget target)
         {
+            bool linux = target == BuildTarget.StandaloneLinux64;
+            if (linux)
+            {
+                // HDRP refuses to build while OpenGL is in the list, and the automatic Linux list includes it.
+                PlayerSettings.SetUseDefaultGraphicsAPIs(target, false);
+                PlayerSettings.SetGraphicsAPIs(target, new[] { UnityEngine.Rendering.GraphicsDeviceType.Vulkan });
+            }
+
             PlayerSettings.fullScreenMode = FullScreenMode.FullScreenWindow;
             PlayerSettings.defaultIsNativeResolution = true;
             PlayerSettings.runInBackground = true;
@@ -27,14 +40,14 @@ namespace FlockDisplay.EditorTools
             PlayerSettings.SplashScreen.show = false;
 
             string folder = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "Builds",
-                development ? "FlockDisplay-Dev" : "FlockDisplay"));
+                (linux ? "FlockDisplay-Linux" : "FlockDisplay") + (development ? "-Dev" : "")));
             Directory.CreateDirectory(folder);
 
             var options = new BuildPlayerOptions
             {
                 scenes = new[] { ScenePath },
-                locationPathName = Path.Combine(folder, "FlockDisplay.exe"),
-                target = BuildTarget.StandaloneWindows64,
+                locationPathName = Path.Combine(folder, linux ? "FlockDisplay.x86_64" : "FlockDisplay.exe"),
+                target = target,
                 options = development
                     ? BuildOptions.Development | BuildOptions.ConnectWithProfiler
                     : BuildOptions.None,
@@ -48,8 +61,9 @@ namespace FlockDisplay.EditorTools
                 return "failed: " + summary.result;
             }
 
-            string launcher = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "Launcher", "run.bat"));
-            File.Copy(launcher, Path.Combine(folder, "run.bat"), true);
+            string launcherName = linux ? "run.sh" : "run.bat";
+            string launcher = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "Launcher", launcherName));
+            File.Copy(launcher, Path.Combine(folder, launcherName), true);
 
             Debug.Log($"Flock Display: built {summary.outputPath} ({summary.totalSize / (1024 * 1024)} MB) in {summary.totalTime}.");
             return summary.outputPath;
