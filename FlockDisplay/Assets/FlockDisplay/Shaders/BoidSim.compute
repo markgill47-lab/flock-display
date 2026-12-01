@@ -44,6 +44,8 @@ float  _NoiseAmplitude;
 #define MAX_FIELD_POINTS 10   // 4 attractors, 4 repellers, 2 breakers
 uint   _FieldCount;
 float  _SpeedScale;    // options panel: multiplies the speed limits of every species
+float  _AffinitySame;  // options panel: multiplies the pull between boids of one species
+float  _AffinityOther; // options panel: multiplies the pull or push between different species
 float  _FieldShell;   // inner radius of an attractor as a fraction of its reach, 0 to 0.9
 float4 _FieldPositions[MAX_FIELD_POINTS];   // xyz = position this step, w = reach
 float4 _FieldStrengths[MAX_FIELD_POINTS];   // x = peak acceleration, positive attracts, negative repels
@@ -303,8 +305,9 @@ void Steer(uint3 id : SV_DispatchThreadID)
 
             uint  pair = a * MAX_SPECIES + o.species;
             float aff  = _Affinity[pair];
-            affSum += aff * dir;
+            // The weight stays unscaled, so each multiplier changes the strength and not only the mix.
             affW   += abs(aff);
+            affSum += aff * (o.species == a ? _AffinitySame : _AffinityOther) * dir;
 
             float al = _Alignment[pair];
             alignSum += al * o.velocity;

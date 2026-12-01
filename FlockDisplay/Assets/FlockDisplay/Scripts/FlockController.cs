@@ -34,6 +34,12 @@ namespace FlockDisplay
         // Set by the F5 key before the scene reloads: the next launch ignores -seed and takes a new seed.
         static bool relaunchWithNewSeed;
 
+        // Set by the Restart button of the options panel before the scene reloads: the next launch keeps
+        // these settings and this boid count. A null seed means a new one.
+        static LiveSettings carriedSettings;
+        static uint? carriedSeed;
+        static int carriedBoidCount;
+
         [Header("References")]
         [SerializeField] ComputeShader simShader;
         [SerializeField] Shader pointShader;
@@ -56,10 +62,6 @@ namespace FlockDisplay
         [SerializeField] float hueShift = 0.03f;
         [SerializeField] float saturation = 1f;
         [SerializeField] float minPixels = 1.5f;
-        [Tooltip("Camera position as a fraction of the world radii on each axis.")]
-        [SerializeField] Vector3 cameraPosition = new Vector3(0.907f, 0.680f, 1.567f);
-        [SerializeField] Vector3 cameraEuler = new Vector3(18.6f, 215.55f, 0f);
-        [SerializeField] float cameraFov = 40f;
 
         [Header("Debug")]
         [Tooltip("Editor only. Draws a wire sphere at the reach of every attractor, repeller and the breaker. The Gizmos button of the view must be on.")]
@@ -94,6 +96,7 @@ namespace FlockDisplay
         CheckpointWriter writer;
         Caption caption;
         LiveSettings live;
+        LiveSettings startSettings;
         OptionsPanel options;
         bool cursorHidden;
         Bloom bloom;
@@ -170,6 +173,17 @@ namespace FlockDisplay
 
             bool newSeed = relaunchWithNewSeed;
             relaunchWithNewSeed = false;
+
+            if (carriedSettings != null)
+            {
+                startSettings = carriedSettings;
+                carriedSettings = null;
+                LaunchUtc = DateTime.UtcNow;
+                Seed = carriedSeed ?? EntropySeed();
+                Rules = LaunchRoll.Roll(Seed, ranges);
+                BeginRun(carriedBoidCount, "restart");
+                return;
+            }
 
             bool fresh = argNew || newSeed || seedOverride != 0 || boidCountOverride > 0 ||
                          (Application.isEditor && !resumeInEditor);
@@ -263,7 +277,7 @@ namespace FlockDisplay
             sim?.Dispose();
             sim = new FlockSim(simShader, calibrationRules, CalibrationCounts[calibrationIndex], CalibrationSeed, maxSamplesPerCell);
             sim.Bind(DrawMaterial);
-            PlaceCamera(sim.Radii);
+            PlaceCamera(sim.Radii, ranges.optionDefaults);
             calibrationFrame = 0;
         }
 
@@ -338,12 +352,28 @@ namespace FlockDisplay
             sim = new FlockSim(simShader, Rules, BoidCount, Seed, maxSamplesPerCell, resumed ? writer.Data : default);
             sim.Bind(DrawMaterial);
             Radii = sim.Radii;
-            PlaceCamera(Radii);
 
-            // Saved options apply to every run. Without them the run starts as rolled.
-            live = LiveSettings.TryLoad() ?? LiveSettings.FromRules(Rules);
+            // A resumed run keeps its saved options. A restart from the panel keeps the ones it was given.
+            // Any other new run starts from the defaults.
+            if (resumed)
+            {
+                live = LiveSettings.TryLoad() ?? LiveSettings.FromRules(Rules);
+            }
+            else if (startSettings != null)
+            {
+                live = startSettings;
+                live.Clamp();
+                live.Save();
+            }
+            else
+            {
+                live = LiveSettings.FromRules(Rules);
+                LiveSettings.DeleteSaved();
+            }
+            startSettings = null;
             sim.Settings = live;
-            options = new OptionsPanel(live, Rules, cursorHidden);
+            PlaceCamera(Radii, live);
+            options = new OptionsPanel(live, Seed, cursorHidden, RestartWithCurrent);
 
             // The bloom slider works on this run's own copy of the volume profile, never on the asset.
             var volume = FindFirstObjectByType<Volume>();
@@ -389,16 +419,20 @@ namespace FlockDisplay
 
         int DayCount(DateTime nowUtc) => Mathf.Max(0, (int)(nowUtc - LaunchUtc).TotalDays) + 1;
 
-        // Fixed camera just inside the mass, looking across it at an angle.
-        // The position is given in units of the world radii so the view is the same at every boid count.
-        void PlaceCamera(Vector3 radii)
+        // The camera orbits the origin and always looks at it. The distance is in units of the world radii
+        // so the view is the same at every boid count.
+        void PlaceCamera(Vector3 radii, LiveSettings s)
         {
             if (targetCamera == null) return;
 
-            Vector3 position = Vector3.Scale(cameraPosition, radii);
+            float elevation = s.cameraElevation * Mathf.Deg2Rad;
+            float orbit = s.cameraOrbit * Mathf.Deg2Rad;
+            var direction = new Vector3(Mathf.Cos(elevation) * Mathf.Sin(orbit), Mathf.Sin(elevation),
+                                        Mathf.Cos(elevation) * Mathf.Cos(orbit));
+            Vector3 position = Vector3.Scale(direction * s.cameraDistance, radii);
             targetCamera.orthographic = false;
-            targetCamera.fieldOfView = cameraFov;
-            targetCamera.transform.SetPositionAndRotation(position, Quaternion.Euler(cameraEuler));
+            targetCamera.fieldOfView = s.cameraFov;
+            targetCamera.transform.SetPositionAndRotation(position, Quaternion.LookRotation(-position, Vector3.up));
             targetCamera.nearClipPlane = 0.1f;
             targetCamera.farClipPlane = position.magnitude + 2f * Mathf.Max(radii.x, radii.y, radii.z);
         }
@@ -472,6 +506,7 @@ namespace FlockDisplay
             frameCursor = (frameCursor + 1) % FrameWindow;
 
             options.Tick(Time.unscaledDeltaTime);
+            PlaceCamera(Radii, live);
             DrawMaterial.SetFloat(IdSpeedScale, live.boidSpeed);
             DrawMaterial.SetFloat(IdSizeMin, live.boidSizeMin);
             DrawMaterial.SetFloat(IdSizeMax, live.boidSizeMax);
@@ -525,6 +560,21 @@ namespace FlockDisplay
             writer = null;
             Checkpoint.DeleteAll();
             relaunchWithNewSeed = true;
+            SceneManager.LoadScene(SceneManager.GetActiveScene().buildIndex);
+        }
+
+        // The Restart button: a new run from frame 0 with the options as they are now and the same boid count.
+        void RestartWithCurrent(uint? seed)
+        {
+            RunLog.Line($"restart with current settings at frame={FrameIndex} seed={(seed.HasValue ? seed.Value.ToString(CultureInfo.InvariantCulture) : "new")}");
+            CurrentPhase = Phase.Starting;
+            writer?.Dispose();
+            writer = null;
+            Checkpoint.DeleteAll();
+            carriedSettings = live;
+            carriedSeed = seed;
+            carriedBoidCount = BoidCount;
+            OptionsPanel.OpenOnStart = true;
             SceneManager.LoadScene(SceneManager.GetActiveScene().buildIndex);
         }
 

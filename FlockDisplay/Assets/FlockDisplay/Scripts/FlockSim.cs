@@ -90,6 +90,8 @@ namespace FlockDisplay
         static readonly int IdFieldStrengths = Shader.PropertyToID("_FieldStrengths");
         static readonly int IdFieldCount = Shader.PropertyToID("_FieldCount");
         static readonly int IdSpeedScale = Shader.PropertyToID("_SpeedScale");
+        static readonly int IdAffinitySame = Shader.PropertyToID("_AffinitySame");
+        static readonly int IdAffinityOther = Shader.PropertyToID("_AffinityOther");
         static readonly int IdScanSrcOffset = Shader.PropertyToID("_ScanSrcOffset");
         static readonly int IdScanSrcCount = Shader.PropertyToID("_ScanSrcCount");
         static readonly int IdScanDstOffset = Shader.PropertyToID("_ScanDstOffset");
@@ -220,6 +222,8 @@ namespace FlockDisplay
             cs.SetFloat("_FieldShell", FieldShell);
             cs.SetInt(IdFieldCount, 0);
             cs.SetFloat(IdSpeedScale, 1f);
+            cs.SetFloat(IdAffinitySame, 1f);
+            cs.SetFloat(IdAffinityOther, 1f);
 
             // Buffer bindings persist per kernel.
             cs.SetBuffer(kInit, IdBoidsA, boidsA);
@@ -385,6 +389,8 @@ namespace FlockDisplay
             cs.SetVectorArray(IdFieldPositions, fieldPositions);
             cs.SetVectorArray(IdFieldStrengths, fieldStrengths);
             cs.SetFloat(IdSpeedScale, s.boidSpeed);
+            cs.SetFloat(IdAffinitySame, s.affinitySame);
+            cs.SetFloat(IdAffinityOther, s.affinityOther);
         }
 
         /// <summary>One fixed simulation step (DT = 1/60 in the shader).</summary>

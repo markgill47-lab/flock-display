@@ -8,8 +8,8 @@ namespace FlockDisplay
     /// What the options panel can change while a run is going. The counts say how many points of each
     /// kind are active (taken from the front of the pools the launch roll made). Every other value is a
     /// multiplier on what the roll gave, so the points keep their different sizes and strengths.
-    /// Stored in settings.json under Application.persistentDataPath. While that file exists it applies to
-    /// every run. Without it, a run starts with the rolled counts and the optionDefaults of ranges.json.
+    /// A new run starts with the rolled counts and the optionDefaults of ranges.json. The values are stored
+    /// in settings.json under Application.persistentDataPath so a run resumed from a checkpoint keeps them.
     /// </summary>
     [Serializable]
     public sealed class LiveSettings
@@ -19,6 +19,10 @@ namespace FlockDisplay
         public const float MinSpeed = 0f, MaxSpeed = 5f;
         public const float MinBoidSpeed = 0.25f, MaxBoidSpeed = 3f;
         public const float MinBoidSize = 0.25f, MaxBoidSize = 4f;
+        public const float MinAffinity = 0f, MaxAffinity = 3f;
+        public const float MinCameraDistance = 0.2f, MaxCameraDistance = 5f;
+        public const float MinCameraFov = 10f, MaxCameraFov = 120f;
+        public const float MaxCameraElevation = 89f;
 
         public int attractorCount;
         public float attractorRadius = 1f;
@@ -39,6 +43,19 @@ namespace FlockDisplay
         /// <summary>Each boid draws at a fixed size between these two multipliers of the base size.</summary>
         public float boidSizeMin = 1.16f;
         public float boidSizeMax = 3.09f;
+
+        /// <summary>Multipliers on the rolled affinity within a species and between species.</summary>
+        public float affinitySame = 1f;
+        public float affinityOther = 1f;
+
+        /// <summary>
+        /// The camera always looks at the origin. Distance is in world radii (1 = on the surface of the
+        /// ellipsoid), elevation and orbit are in degrees.
+        /// </summary>
+        public float cameraDistance = 1.93f;
+        public float cameraFov = 40f;
+        public float cameraElevation = 20.6f;
+        public float cameraOrbit = 30.1f;
 
         /// <summary>Bloom intensity of the HDRP volume, 0 to 1. Not a multiplier.</summary>
         public float bloom = 0.3f;
@@ -67,6 +84,9 @@ namespace FlockDisplay
             boidSizeMin = d.boidSizeMin;
             boidSizeMax = d.boidSizeMax;
             bloom = d.bloom;
+            affinitySame = d.affinitySame; affinityOther = d.affinityOther;
+            cameraDistance = d.cameraDistance; cameraFov = d.cameraFov;
+            cameraElevation = d.cameraElevation; cameraOrbit = d.cameraOrbit;
             Clamp();
         }
 
@@ -88,6 +108,12 @@ namespace FlockDisplay
             boidSizeMin = Mathf.Clamp(boidSizeMin, MinBoidSize, MaxBoidSize);
             boidSizeMax = Mathf.Clamp(boidSizeMax, MinBoidSize, MaxBoidSize);
             bloom = Mathf.Clamp01(bloom);
+            affinitySame = Mathf.Clamp(affinitySame, MinAffinity, MaxAffinity);
+            affinityOther = Mathf.Clamp(affinityOther, MinAffinity, MaxAffinity);
+            cameraDistance = Mathf.Clamp(cameraDistance, MinCameraDistance, MaxCameraDistance);
+            cameraFov = Mathf.Clamp(cameraFov, MinCameraFov, MaxCameraFov);
+            cameraElevation = Mathf.Clamp(cameraElevation, -MaxCameraElevation, MaxCameraElevation);
+            cameraOrbit = Mathf.Repeat(cameraOrbit, 360f);
         }
 
         /// <summary>Null when there is no saved file or it cannot be read.</summary>

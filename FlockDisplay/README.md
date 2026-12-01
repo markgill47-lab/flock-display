@@ -169,7 +169,7 @@ All under `Application.persistentDataPath`
 | `runs/<timestamp>_<seed>.json` | Seed, every rolled value, SHA-256 of `ranges.json`, boid count and its source, population per species, GPU name, application and Unity versions |
 | `calibration.json` | One entry per GPU name: the selected boid count and the median frame time of every count tested |
 | `checkpoints/checkpoint_<frame>.bin` | The two newest checkpoints: a 32-byte header and the raw boid buffer (128 MB at 4,000,000 boids) |
-| `settings.json` | The options panel values, once a slider has been moved. Applies to every run until reset |
+| `settings.json` | The options panel values of the current run, so a run resumed from a checkpoint keeps them. A new run deletes it |
 | `flock.log`, `flock.1.log` | The hourly log |
 
 ## Calibration
@@ -235,9 +235,18 @@ The spec asks for every difference between the spec and the installed versions t
   bloom intensity of the HDRP volume from 0 to 1 (0.3 as built). A multiplier of 1.00 is what the run rolled, so points keep their
   different sizes. The multipliers start from `optionDefaults` in `ranges.json`, which holds the
   values tuned by hand on 30 November 2026 (for example attractors 2.67 times larger and a third
-  as strong, boids 2.41 times faster). Changes apply at once. Closing the panel saves them to `settings.json` and
-  writes them to the log, and they then apply to every later run. "Reset to defaults"
-  deletes that file and goes back to the rolled counts and `optionDefaults`. While the gear is hidden its canvas and event system are off. Each kind of
+  as strong, boids 2.41 times faster). Under Affinity, two multipliers (0 to 3)
+  scale the rolled affinity within a color and between colors. The shader divides by the unscaled
+  weights, so each slider changes how hard that pull or push is and not only the mix between them.
+  Under Camera, four sliders place the camera, which always looks at the origin: distance (0.2 to 5
+  world radii, where 1 is the surface of the ellipsoid), field of view (10 to 120 degrees), elevation
+  (-89 to 89 degrees) and orbit (0 to 360 degrees). Changes apply at once. Closing the panel saves
+  them to `settings.json` and writes them to the log. That file belongs to the run: a run resumed
+  from a checkpoint loads it, and a new run (a launch with no checkpoint, `-new`, F5, or Play in the
+  Editor) deletes it and starts from the rolled counts and `optionDefaults`. "Restart with current"
+  begins a new run at frame 0 that keeps the panel's values and the boid count. Three checkboxes
+  beside it choose the seed: the same seed, a new one, or a whole number typed into the field
+  (0 to 4294967295). While the gear is hidden its canvas and event system are off. Each kind of
   point moves on its own clock, so a speed change does not make it jump. After a resume the
   clocks restart as if the current speeds had applied from the start, so points can be in a
   different place than before the restart.
@@ -251,10 +260,11 @@ The spec asks for every difference between the spec and the installed versions t
 - **Debug spheres.** In the Editor, gizmos draw a wire sphere at the reach of each attractor
   (green), repeller (red) and the breaker (yellow). `showFieldGizmos` on `FlockController` turns
   them off. They need the Gizmos button of the view to be on and do not exist in a built player.
-- **Camera inside the mass.** The camera is still fixed, but it no longer frames the whole ellipsoid
-  from outside. It sits just outside one end of the mass, above it, and looks back across it at an angle, because the
-  interactions between species only read up close. `cameraPosition` (a fraction of the world radii
-  per axis), `cameraEuler` and `cameraFov` on `FlockController` set it.
+- **Camera close to the mass.** The camera no longer frames the whole ellipsoid from outside. It
+  starts just outside one end of the mass, above it, looking at the center, because the
+  interactions between species only read up close. The spec's camera is fixed. This one can be moved
+  from the options panel, and it starts from `cameraDistance`, `cameraFov`, `cameraElevation` and
+  `cameraOrbit` in `optionDefaults` of `ranges.json`.
 - **Tuned ranges.** `ranges.json` no longer holds the spec's starting values: `perceptionRadius` is
   3 to 6, `cohesionWeight` 1.0 to 2.5, `alignmentWeight` 0.5 to 1.5, `affinitySame` 0.15 to 0.4 and
   `alignmentOther` 0.0 to 0.2. These are a tuning experiment to make cross-species reactions
