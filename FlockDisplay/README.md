@@ -43,7 +43,8 @@ with the Profiler connection and the F9 debug key.
 
 **Build Linux Player** builds to `Builds/FlockDisplay-Linux/` with `run.sh` beside
 `FlockDisplay.x86_64`. It needs the Editor's Linux Build Support (Mono) module and uses Vulkan only.
-The Linux player has been built on Windows but not run on a Linux machine. It does not hold the
+The Linux player is built on Windows. It starts and draws correctly on Ubuntu 24.04 with an
+RTX PRO 4000 Blackwell (driver 580.178.04); a long unattended run on Linux has not been done. It does not hold the
 display awake, because `SleepGuard` only does that on Windows.
 
 ## Command line
