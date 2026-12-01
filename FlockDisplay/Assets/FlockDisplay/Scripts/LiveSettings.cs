@@ -37,8 +37,8 @@ namespace FlockDisplay
 
         public float boidSpeed = 1f;
         /// <summary>Each boid draws at a fixed size between these two multipliers of the base size.</summary>
-        public float boidSizeMin = 0.6f;
-        public float boidSizeMax = 1.8f;
+        public float boidSizeMin = 1.16f;
+        public float boidSizeMax = 3.09f;
 
         public static string FilePath => Path.Combine(Application.persistentDataPath, "settings.json");
 

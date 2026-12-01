@@ -36,7 +36,7 @@
     "repellerRadius":  1.0,  "repellerStrength":  1.0,  "repellerSpeed":  1.0,
     "breakerRadius":   2.29, "breakerStrength":   2.32, "breakerSpeed":   4.46,
     "boidSpeed":       2.41,
-    "boidSizeMin":     0.6,  "boidSizeMax":       1.8
+    "boidSizeMin":     1.16, "boidSizeMax":       3.09
   },
 
   "noiseAmplitude": 0.5,
