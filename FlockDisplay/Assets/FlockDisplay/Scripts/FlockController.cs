@@ -3,6 +3,8 @@ using System.Globalization;
 using System.Security.Cryptography;
 using UnityEngine;
 using UnityEngine.InputSystem;
+using UnityEngine.Rendering;
+using UnityEngine.Rendering.HighDefinition;
 using UnityEngine.SceneManagement;
 
 namespace FlockDisplay
@@ -51,7 +53,8 @@ namespace FlockDisplay
         [Header("Look")]
         [SerializeField] float quadSize = 0.35f;
         [SerializeField] float intensity = 1.5f;
-        [SerializeField] float hueShift = 0.12f;
+        [SerializeField] float hueShift = 0.03f;
+        [SerializeField] float saturation = 1f;
         [SerializeField] float minPixels = 1.5f;
         [Tooltip("Camera position as a fraction of the world radii on each axis.")]
         [SerializeField] Vector3 cameraPosition = new Vector3(0.907f, 0.680f, 1.567f);
@@ -93,6 +96,8 @@ namespace FlockDisplay
         LiveSettings live;
         OptionsPanel options;
         bool cursorHidden;
+        Bloom bloom;
+        float appliedBloom = -1f;
         int screenHeight;
         int lastHour;
         DateTime lastCheckpointUtc;
@@ -157,6 +162,7 @@ namespace FlockDisplay
             DrawMaterial = new Material(pointShader) { hideFlags = HideFlags.HideAndDontSave };
             DrawMaterial.SetFloat("_Size", quadSize);
             DrawMaterial.SetFloat("_HueShift", hueShift);
+            DrawMaterial.SetFloat("_Saturation", saturation);
             DrawMaterial.SetFloat("_MinPixels", minPixels);
             DrawMaterial.SetFloat(IdSpeedScale, 1f);
             DrawMaterial.SetFloat(IdSizeMin, 1f);
@@ -339,6 +345,10 @@ namespace FlockDisplay
             sim.Settings = live;
             options = new OptionsPanel(live, Rules, cursorHidden);
 
+            // The bloom slider works on this run's own copy of the volume profile, never on the asset.
+            var volume = FindFirstObjectByType<Volume>();
+            if (volume != null && volume.profile.TryGet(out Bloom found)) bloom = found;
+
             if (!resumed)
             {
                 var record = new RunRecord
@@ -465,6 +475,11 @@ namespace FlockDisplay
             DrawMaterial.SetFloat(IdSpeedScale, live.boidSpeed);
             DrawMaterial.SetFloat(IdSizeMin, live.boidSizeMin);
             DrawMaterial.SetFloat(IdSizeMax, live.boidSizeMax);
+            if (bloom != null && live.bloom != appliedBloom)
+            {
+                appliedBloom = live.bloom;
+                bloom.intensity.Override(appliedBloom);
+            }
 
             sim.Step(FrameIndex);
             FrameIndex++;

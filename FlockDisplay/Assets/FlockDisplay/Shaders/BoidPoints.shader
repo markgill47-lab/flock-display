@@ -38,6 +38,7 @@ Shader "FlockDisplay/BoidPoints"
             float _Size;
             float _Intensity;
             float _HueShift;
+            float _Saturation;
             float _SpeedScale;
             float _SizeMin;
             float _SizeMax;
@@ -68,7 +69,7 @@ Shader "FlockDisplay/BoidPoints"
                 float speed = length(b.velocity) / max(_SpeedScale, 1e-5);
                 float t     = saturate((speed - sp.minSpeed) / max(sp.maxSpeed - sp.minSpeed, 1e-5));
                 float hue   = frac(sp.baseHue + _HueShift * (t - 0.5));
-                float3 rgb  = HsvToRgb(float3(hue, 0.85, 1.0));
+                float3 rgb  = HsvToRgb(float3(hue, _Saturation, 1.0));
 
                 // Build the quad in view space. HDRP view matrices are camera-relative.
                 float3 positionVS = TransformWorldToView(GetCameraRelativePositionWS(b.position));

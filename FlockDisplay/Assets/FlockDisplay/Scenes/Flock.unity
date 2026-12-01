@@ -496,7 +496,8 @@ MonoBehaviour:
   checkpointIntervalSeconds: 600
   quadSize: 0.35
   intensity: 1.5
-  hueShift: 0.12
+  hueShift: 0.03
+  saturation: 1
   minPixels: 1.5
   cameraPosition: {x: 0.907, y: 0.68, z: 1.567}
   cameraEuler: {x: 18.6, y: 215.55, z: 0}

@@ -36,7 +36,7 @@ namespace FlockDisplay
         readonly EventSystem eventSystem;
         readonly GameObject panel;
         readonly Font font;
-        readonly Action[] refreshers = new Action[16];
+        readonly Action[] refreshers = new Action[24];
         int refresherCount;
         float y;
         float sinceMouseMoved = GearSeconds;
@@ -108,6 +108,9 @@ namespace FlockDisplay
             Row("Base speed", LiveSettings.MinBoidSpeed, LiveSettings.MaxBoidSpeed, () => settings.boidSpeed, v => settings.boidSpeed = v);
             Row("Size, smallest", LiveSettings.MinBoidSize, LiveSettings.MaxBoidSize, () => settings.boidSizeMin, v => settings.boidSizeMin = v);
             Row("Size, largest", LiveSettings.MinBoidSize, LiveSettings.MaxBoidSize, () => settings.boidSizeMax, v => settings.boidSizeMax = v);
+
+            Header("Look");
+            Slider("Bloom", 0f, 1f, false, () => settings.bloom, v => settings.bloom = v, v => v.ToString("0.00", CultureInfo.InvariantCulture));
 
             y += 10f;
             ResetButton();

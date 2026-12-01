@@ -114,7 +114,8 @@ namespace FlockDisplay
         ///
         ///  1. speciesCount
         ///  2. one population weight per species (shares = minimum share + the rest in proportion to the weights)
-        ///  3. one rotation of the hue wheel (base hues are evenly spaced, then rotated)
+        ///  3. one rotation of the hue wheel. It is always drawn, and only used when ranges.speciesHues is empty
+        ///     (base hues are then evenly spaced and rotated). Otherwise the hues come from that list.
         ///  4. for each species in order: perceptionRadius, separationRadius, minSpeed, maxSpeed, maxForce,
         ///     visionCosine, separationWeight, cohesionWeight, alignmentWeight
         ///  5. the affinity matrix, row by row (a outer, b inner). A same-species entry is one draw.
@@ -163,7 +164,9 @@ namespace FlockDisplay
                 rules.species[i] = new SpeciesRules
                 {
                     populationShare = minShare + free * weights[i] / weightSum,
-                    baseHue = Mathf.Repeat(hueRotation + (float)i / n, 1f),
+                    baseHue = ranges.speciesHues != null && ranges.speciesHues.Length > 0
+                        ? Mathf.Repeat(ranges.speciesHues[i % ranges.speciesHues.Length], 1f)
+                        : Mathf.Repeat(hueRotation + (float)i / n, 1f),
                     perceptionRadius = rng.Range(ranges.perceptionRadius),
                     separationRadius = rng.Range(ranges.separationRadius),
                     minSpeed = rng.Range(ranges.minSpeed),

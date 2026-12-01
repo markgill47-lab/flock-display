@@ -225,7 +225,8 @@ The spec asks for every difference between the spec and the installed versions t
   speed (0 to 5). For the boids: a multiplier for base speed (0.25 to 3) that scales every
   species' speed limits, and a smallest and a largest size (0.25 to 4 times the base size). Each
   boid keeps one size between the two for its whole life, with many small boids and few large
-  ones. Size is drawing only and does not change the simulation. A multiplier of 1.00 is what the run rolled, so points keep their
+  ones. Size is drawing only and does not change the simulation. Under Look, a bloom slider sets the
+  bloom intensity of the HDRP volume from 0 to 1 (0.3 as built). A multiplier of 1.00 is what the run rolled, so points keep their
   different sizes. The multipliers start from `optionDefaults` in `ranges.json`, which holds the
   values tuned by hand on 30 November 2026 (for example attractors 2.67 times larger and a third
   as strong, boids 2.41 times faster). Changes apply at once. Closing the panel saves them to `settings.json` and
@@ -234,6 +235,13 @@ The spec asks for every difference between the spec and the installed versions t
   point moves on its own clock, so a speed change does not make it jump. After a resume the
   clocks restart as if the current speeds had applied from the start, so points can be in a
   different place than before the restart.
+- **Species colors.** The spec spreads the species evenly around the color wheel from a rolled
+  starting hue. The build takes the base hues from `speciesHues` in `ranges.json`, which is red,
+  blue, green, and rolls exactly three species so each color is one species. With more species
+  than hues the colors repeat. An empty list brings back the wheel. Colors are
+  fully saturated and the hue shift with speed is 0.03 (the spec's look used 0.12), so each
+  species stays recognizably red, blue or green. Where species overlap the light adds, so red
+  over blue reads as magenta.
 - **Debug spheres.** In the Editor, gizmos draw a wire sphere at the reach of each attractor
   (green), repeller (red) and the breaker (yellow). `showFieldGizmos` on `FlockController` turns
   them off. They need the Gizmos button of the view to be on and do not exist in a built player.

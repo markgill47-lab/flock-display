@@ -40,6 +40,9 @@ namespace FlockDisplay
         public float boidSizeMin = 1.16f;
         public float boidSizeMax = 3.09f;
 
+        /// <summary>Bloom intensity of the HDRP volume, 0 to 1. Not a multiplier.</summary>
+        public float bloom = 0.3f;
+
         public static string FilePath => Path.Combine(Application.persistentDataPath, "settings.json");
 
         /// <summary>The settings a run has when nobody has touched the panel.</summary>
@@ -63,6 +66,7 @@ namespace FlockDisplay
             boidSpeed = d.boidSpeed;
             boidSizeMin = d.boidSizeMin;
             boidSizeMax = d.boidSizeMax;
+            bloom = d.bloom;
             Clamp();
         }
 
@@ -83,6 +87,7 @@ namespace FlockDisplay
             boidSpeed = Mathf.Clamp(boidSpeed, MinBoidSpeed, MaxBoidSpeed);
             boidSizeMin = Mathf.Clamp(boidSizeMin, MinBoidSize, MaxBoidSize);
             boidSizeMax = Mathf.Clamp(boidSizeMax, MinBoidSize, MaxBoidSize);
+            bloom = Mathf.Clamp01(bloom);
         }
 
         /// <summary>Null when there is no saved file or it cannot be read.</summary>

@@ -33,6 +33,12 @@ namespace FlockDisplay
 
         public IntRange speciesCount = new IntRange(3, 6);
         public float minPopulationShare = 0.08f;
+        /// <summary>
+        /// Base hue of each species, 0 to 1 around the color wheel (0 red, 0.333 green, 0.667 blue).
+        /// Species beyond the end of the list reuse it from the start. An empty list spreads the species
+        /// evenly around the wheel from a rolled starting hue.
+        /// </summary>
+        public float[] speciesHues = { 0f, 0.667f, 0.333f };
 
         public FloatRange perceptionRadius = new FloatRange(2f, 5f);
         public FloatRange separationRadius = new FloatRange(0.5f, 1.5f);
