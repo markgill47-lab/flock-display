@@ -64,6 +64,7 @@ Zero means off, and the command line wins over both. In the Editor every launch 
 | --- | --- |
 | Escape | Exits with code 0, so the launcher stops |
 | F1 | Shows or hides the caption |
+| F2 | Opens or closes the options panel. Escape closes it when it is open |
 | F5, held for 2 seconds | Deletes the checkpoints and starts a new run with a new seed |
 | F9 (development builds and the Editor only) | Writes non-finite values into 1,000 boids |
 
@@ -133,7 +134,19 @@ The draw order is fixed:
 4. For each species in order: `perceptionRadius`, `separationRadius`, `minSpeed`, `maxSpeed`,
    `maxForce`, `visionCosine`, `separationWeight`, `cohesionWeight`, `alignmentWeight`.
 5. The affinity matrix, row by row. Every ordered pair is rolled independently, so it is asymmetric.
+   A same-species entry is one draw. A cross-species entry is two draws: a magnitude from
+   `affinityOtherMagnitude`, then a sign (attract with probability `affinityOtherAttractChance`).
+   No cross-species pair rolls near zero.
 6. The alignment matrix, row by row.
+7. The starting counts of attractors, repellers and breakers.
+8. The attractor pool (4 points), then the repeller pool (4 points). Each point: reach, strength,
+   the period on x, y and z, the phase on x, y and z.
+9. The breaker pool (2 points). Each point: reach, strength, leg seconds, the period on x, y and
+   z, the phase on x, y and z.
+
+Steps 7 to 9 come last, so they do not change the species rules an older seed rolled. The pools
+are always rolled in full, so a point switched on later in the options panel is the same point
+on every run of that seed.
 
 Changing this order, or adding a draw in the middle, changes the rules of every existing seed.
 
@@ -150,6 +163,7 @@ All under `Application.persistentDataPath`
 | `runs/<timestamp>_<seed>.json` | Seed, every rolled value, SHA-256 of `ranges.json`, boid count and its source, population per species, GPU name, application and Unity versions |
 | `calibration.json` | One entry per GPU name: the selected boid count and the median frame time of every count tested |
 | `checkpoints/checkpoint_<frame>.bin` | The two newest checkpoints: a 32-byte header and the raw boid buffer (128 MB at 4,000,000 boids) |
+| `settings.json` | The options panel values, once a slider has been moved. Applies to every run until reset |
 | `flock.log`, `flock.1.log` | The hourly log |
 
 ## Calibration
@@ -165,6 +179,8 @@ previous one.
 - The throwaway roll uses the fixed seed `0xCA11B8A7`, so calibration is repeatable and the cached
   result does not depend on the run's seed.
 - If even 125,000 boids is over budget, 125,000 is selected.
+- A cache entry counts only for the same GPU name and the same `ranges.json` hash, because the
+  ranges change the cost of a step. Editing `ranges.json` causes one new calibration.
 
 ## Differences from the spec
 
@@ -185,6 +201,46 @@ The spec asks for every difference between the spec and the installed versions t
 - **Exposure.** HDRP pre-exposes the color buffer, so the point shader multiplies its output by
   `GetCurrentExposureMultiplier()`. Fixed exposure is set to 0 EV.
 
+- **Cross-species affinity.** The spec rolls it uniformly from -1.0 to 1.0. The build rolls a
+  magnitude of 0.5 to 1.0 with a random sign, so every pair is a clear attraction or repulsion.
+- **Field points (new, not in the spec).** Invisible attractors and repellers of varied size
+  drift slowly through the world. A run starts with 1 to 3 attractors and 1 to 2 repellers. A
+  repeller pushes boids away and clears a hollow. An attractor pulls boids to its center by
+  default. `fieldPointShell` in `ranges.json` gives it an inner radius (a fraction of its reach):
+  boids then collect on a shell at that radius instead of in a ball at the center. Each point
+  swings on its own sine per axis. The `attractorCount`, `repellerCount` and `fieldPoint*` values
+  in `ranges.json` set the starting counts, reach, strength, swing period and travel. The CPU
+  work is a few sines per frame, with no per-boid work and no allocations.
+- **Breakers (new, not in the spec).** Left alone, the attractors collect almost every boid
+  within minutes. So a run also starts with one breaker: a strong repeller that sweeps through
+  every active attractor in turn, then a point on its own path, and starts over. It moves at an
+  even pace on a smooth curve and never parks on an attractor (an earlier version did, and looked
+  idle). It scatters whatever has collected and the attractor fills again after it leaves. A
+  second breaker starts half a lap away from the first. The `breakerCount` and `breaker*` values
+  in `ranges.json` set the starting count, reach, strength and travel time.
+- **Options panel (new, not in the spec, and it breaks "rules are frozen during a run").** Moving
+  the mouse shows a gear in the top-right corner for four seconds. Clicking it, or pressing F2,
+  opens a panel of sliders. For attractors, repellers and breakers: the number active (0 to 4,
+  0 to 4 and 0 to 2), and multipliers for radius (0.25 to 3), strength (0 to 3) and movement
+  speed (0 to 5). For the boids: a multiplier for base speed (0.25 to 3) that scales every
+  species' speed limits. A multiplier of 1.00 is what the run rolled, so points keep their
+  different sizes. Changes apply at once. Closing the panel saves them to `settings.json` and
+  writes them to the log, and they then apply to every later run. "Reset to rolled values"
+  deletes that file. While the gear is hidden its canvas and event system are off. Each kind of
+  point moves on its own clock, so a speed change does not make it jump. After a resume the
+  clocks restart as if the current speeds had applied from the start, so points can be in a
+  different place than before the restart.
+- **Debug spheres.** In the Editor, gizmos draw a wire sphere at the reach of each attractor
+  (green), repeller (red) and the breaker (yellow). `showFieldGizmos` on `FlockController` turns
+  them off. They need the Gizmos button of the view to be on and do not exist in a built player.
+- **Camera inside the mass.** The camera is still fixed, but it no longer frames the whole ellipsoid
+  from outside. It sits near the edge of the mass and looks across it at an angle, because the
+  interactions between species only read up close. `cameraPosition` (a fraction of the world radii
+  per axis), `cameraEuler` and `cameraFov` on `FlockController` set it.
+- **Tuned ranges.** `ranges.json` no longer holds the spec's starting values: `perceptionRadius` is
+  3 to 6, `cohesionWeight` 1.0 to 2.5, `alignmentWeight` 0.5 to 1.5, `affinitySame` 0.15 to 0.4 and
+  `alignmentOther` 0.0 to 0.2. These are a tuning experiment to make cross-species reactions
+  stronger, not settled values.
 - **Non-finite neighbors.** `Steer` also skips a neighbor whose position or velocity is
   non-finite. Without that, one bad boid would make every boid that sees it non-finite for a frame.
 - **New run key.** F5 reloads the scene instead of swapping rules in place, so "no rule changes

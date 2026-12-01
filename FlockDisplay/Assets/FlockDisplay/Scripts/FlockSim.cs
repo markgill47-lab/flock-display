@@ -12,6 +12,11 @@ namespace FlockDisplay
     public sealed class FlockSim : IDisposable
     {
         public const int MaxSpecies = 8;
+        public const int MaxAttractors = 4;
+        public const int MaxRepellers = 4;
+        public const int MaxBreakers = 2;
+        const int MaxFieldSlots = MaxAttractors + MaxRepellers + MaxBreakers;
+        const double StepSeconds = 1.0 / 60.0;
         const int ScanBlock = 64;
         const int ScanTopMax = 2048;
 
@@ -47,6 +52,20 @@ namespace FlockDisplay
         public int[] Population { get; }
 
         readonly ComputeShader cs;
+        // Field slots, rebuilt every step from the settings: attractors first, then repellers, then breakers.
+        readonly FieldPoint[] attractors, repellers, breakers;
+        readonly float fieldTravel, minRadius;
+        // xyz = position, w = reach. Refilled every step, never reallocated.
+        readonly Vector4[] fieldPositions = new Vector4[MaxFieldSlots];
+        readonly Vector4[] fieldStrengths = new Vector4[MaxFieldSlots];
+        int fieldSlots, activeAttractors, activeRepellers;
+        // Each kind of point moves on its own clock, so its speed can change without a jump.
+        double attractorClock, repellerClock, breakerClock;
+        bool clocksStarted;
+
+        /// <summary>Read every step. The options panel changes this object in place.</summary>
+        public LiveSettings Settings;
+
         GraphicsBuffer boidsA, boidsB, cellCounts, cellOffsets, scanScratch, speciesBuffer, affinityBuffer, alignmentBuffer;
 
         readonly int kInit, kClear, kCount, kScanCells, kScanLevel, kScanTop, kAddOffsets, kScatter, kSteer;
@@ -67,6 +86,10 @@ namespace FlockDisplay
         static readonly int IdAlignment = Shader.PropertyToID("_Alignment");
         static readonly int IdBoids = Shader.PropertyToID("_Boids");
         static readonly int IdFrameIndex = Shader.PropertyToID("_FrameIndex");
+        static readonly int IdFieldPositions = Shader.PropertyToID("_FieldPositions");
+        static readonly int IdFieldStrengths = Shader.PropertyToID("_FieldStrengths");
+        static readonly int IdFieldCount = Shader.PropertyToID("_FieldCount");
+        static readonly int IdSpeedScale = Shader.PropertyToID("_SpeedScale");
         static readonly int IdScanSrcOffset = Shader.PropertyToID("_ScanSrcOffset");
         static readonly int IdScanSrcCount = Shader.PropertyToID("_ScanSrcCount");
         static readonly int IdScanDstOffset = Shader.PropertyToID("_ScanDstOffset");
@@ -130,6 +153,13 @@ namespace FlockDisplay
 
             Radii = WorldRadii(boidCount, rules.density);
 
+            attractors = Pool(rules.attractors, MaxAttractors);
+            repellers = Pool(rules.repellers, MaxRepellers);
+            breakers = Pool(rules.breakers, MaxBreakers);
+            fieldTravel = rules.fieldPointTravel;
+            minRadius = Mathf.Min(Radii.x, Radii.y, Radii.z);
+            Settings = LiveSettings.FromRules(rules);
+
             // Grid: cell size is the largest perception radius. Bounding box of the ellipsoid plus one cell of padding.
             float cellSize = rules.MaxPerceptionRadius;
             int gx = Mathf.CeilToInt(2f * Radii.x / cellSize) + 2;
@@ -186,6 +216,10 @@ namespace FlockDisplay
             cs.SetFloat("_NoiseAmplitude", rules.noiseAmplitude);
             cs.SetInts("_LevelOffsets", levelOffset);
             cs.SetInt("_LevelCount", levelCount);
+            FieldShell = Mathf.Clamp(rules.fieldPointShell, 0f, 0.9f);
+            cs.SetFloat("_FieldShell", FieldShell);
+            cs.SetInt(IdFieldCount, 0);
+            cs.SetFloat(IdSpeedScale, 1f);
 
             // Buffer bindings persist per kernel.
             cs.SetBuffer(kInit, IdBoidsA, boidsA);
@@ -253,10 +287,111 @@ namespace FlockDisplay
             material.SetBuffer(IdSpecies, speciesBuffer);
         }
 
+        // A pool from an old run record may be missing or short. Missing points are left out.
+        static FieldPoint[] Pool(FieldPoint[] source, int max)
+        {
+            int count = source == null ? 0 : Mathf.Min(source.Length, max);
+            var pool = new FieldPoint[count];
+            for (int i = 0; i < count; i++) pool[i] = source[i];
+            return pool;
+        }
+
+        /// <summary>Inner radius of every attractor as a fraction of its reach.</summary>
+        public float FieldShell { get; }
+
+        /// <summary>The active points as of the most recent step: attractors, then repellers, then breakers.</summary>
+        public int FieldSlotCount => fieldSlots;
+        public bool FieldSlotIsBreaker(int slot) => slot >= activeAttractors + activeRepellers;
+        public Vector3 FieldSlotPosition(int slot) => fieldPositions[slot];
+        public float FieldSlotReach(int slot) => fieldPositions[slot].w;
+        /// <summary>Positive attracts, negative repels.</summary>
+        public float FieldSlotStrength(int slot) => fieldStrengths[slot].x;
+
+        Vector3 SinePath(FieldPoint point, double seconds)
+        {
+            return new Vector3(
+                fieldTravel * Radii.x * (float)Math.Sin(2.0 * Math.PI * (seconds / point.period.x + point.phase.x)),
+                fieldTravel * Radii.y * (float)Math.Sin(2.0 * Math.PI * (seconds / point.period.y + point.phase.y)),
+                fieldTravel * Radii.z * (float)Math.Sin(2.0 * Math.PI * (seconds / point.period.z + point.phase.z)));
+        }
+
+        void SetSlot(int slot, Vector3 position, float reach, float strength)
+        {
+            fieldPositions[slot] = new Vector4(position.x, position.y, position.z, Mathf.Max(reach, 1e-3f));
+            fieldStrengths[slot].x = strength;
+        }
+
+        /// <summary>
+        /// A breaker's waypoints are every active attractor in order, then a point on its own sine path.
+        /// It sweeps through them on a Catmull-Rom curve at an even pace and never stops on one.
+        /// The waypoints keep moving while it travels. A second breaker starts half a lap away.
+        /// </summary>
+        Vector3 BreakerPosition(int index)
+        {
+            FieldPoint breaker = breakers[index];
+            int stops = activeAttractors + 1;
+            double legs = breakerClock / Math.Max(breaker.legSeconds, 1f) + index * stops * 0.5;
+            long leg = (long)Math.Floor(legs);
+            float u = (float)(legs - leg);
+            Vector3 p0 = BreakerStop(breaker, (int)((leg + stops - 1) % stops));
+            Vector3 p1 = BreakerStop(breaker, (int)(leg % stops));
+            Vector3 p2 = BreakerStop(breaker, (int)((leg + 1) % stops));
+            Vector3 p3 = BreakerStop(breaker, (int)((leg + 2) % stops));
+            float u2 = u * u, u3 = u2 * u;
+            return 0.5f * (2f * p1 + (p2 - p0) * u + (2f * p0 - 5f * p1 + 4f * p2 - p3) * u2 + (3f * p1 - p0 - 3f * p2 + p3) * u3);
+        }
+
+        // The attractors fill the first slots, so a waypoint index below their count is a slot index.
+        Vector3 BreakerStop(FieldPoint breaker, int stop) =>
+            stop < activeAttractors ? (Vector3)fieldPositions[stop] : SinePath(breaker, breakerClock);
+
+        void UpdateFieldPoints(uint frameIndex)
+        {
+            LiveSettings s = Settings;
+
+            // After a resume the clocks start where they would be had the current speeds applied all along.
+            if (!clocksStarted)
+            {
+                clocksStarted = true;
+                double elapsed = frameIndex * StepSeconds;
+                attractorClock = elapsed * s.attractorSpeed;
+                repellerClock = elapsed * s.repellerSpeed;
+                breakerClock = elapsed * s.breakerSpeed;
+            }
+            else
+            {
+                attractorClock += StepSeconds * s.attractorSpeed;
+                repellerClock += StepSeconds * s.repellerSpeed;
+                breakerClock += StepSeconds * s.breakerSpeed;
+            }
+
+            activeAttractors = Mathf.Clamp(s.attractorCount, 0, attractors.Length);
+            activeRepellers = Mathf.Clamp(s.repellerCount, 0, repellers.Length);
+            int activeBreakers = Mathf.Clamp(s.breakerCount, 0, breakers.Length);
+
+            int slot = 0;
+            for (int i = 0; i < activeAttractors; i++, slot++)
+                SetSlot(slot, SinePath(attractors[i], attractorClock),
+                        attractors[i].radius * s.attractorRadius * minRadius, attractors[i].strength * s.attractorStrength);
+            for (int i = 0; i < activeRepellers; i++, slot++)
+                SetSlot(slot, SinePath(repellers[i], repellerClock),
+                        repellers[i].radius * s.repellerRadius * minRadius, -repellers[i].strength * s.repellerStrength);
+            for (int i = 0; i < activeBreakers; i++, slot++)
+                SetSlot(slot, BreakerPosition(i),
+                        breakers[i].radius * s.breakerRadius * minRadius, -breakers[i].strength * s.breakerStrength);
+            fieldSlots = slot;
+
+            cs.SetInt(IdFieldCount, fieldSlots);
+            cs.SetVectorArray(IdFieldPositions, fieldPositions);
+            cs.SetVectorArray(IdFieldStrengths, fieldStrengths);
+            cs.SetFloat(IdSpeedScale, s.boidSpeed);
+        }
+
         /// <summary>One fixed simulation step (DT = 1/60 in the shader).</summary>
         public void Step(uint frameIndex)
         {
             cs.SetInt(IdFrameIndex, unchecked((int)frameIndex));
+            UpdateFieldPoints(frameIndex);
 
             cs.Dispatch(kClear, cellGroups, 1, 1);
             cs.Dispatch(kCount, boidGroups, 1, 1);

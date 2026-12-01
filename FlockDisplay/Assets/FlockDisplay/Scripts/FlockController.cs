@@ -53,7 +53,14 @@ namespace FlockDisplay
         [SerializeField] float intensity = 1.5f;
         [SerializeField] float hueShift = 0.12f;
         [SerializeField] float minPixels = 1.5f;
-        [SerializeField] float frameFill = 0.9f;
+        [Tooltip("Camera position as a fraction of the world radii on each axis.")]
+        [SerializeField] Vector3 cameraPosition = new Vector3(1.02f, 0.28f, 0.78f);
+        [SerializeField] Vector3 cameraEuler = new Vector3(12f, 238f, 0f);
+        [SerializeField] float cameraFov = 40f;
+
+        [Header("Debug")]
+        [Tooltip("Editor only. Draws a wire sphere at the reach of every attractor, repeller and the breaker. The Gizmos button of the view must be on.")]
+        [SerializeField] bool showFieldGizmos = true;
 
         public static FlockController Instance { get; private set; }
 
@@ -74,13 +81,16 @@ namespace FlockDisplay
         public int DrawCount => sim != null ? sim.BoidCount : 0;
 
         static readonly int IdIntensity = Shader.PropertyToID("_Intensity");
+        static readonly int IdSpeedScale = Shader.PropertyToID("_SpeedScale");
 
         Ranges ranges;
         string rangesHash;
         FlockSim sim;
         CheckpointWriter writer;
         Caption caption;
-        float aspect;
+        LiveSettings live;
+        OptionsPanel options;
+        bool cursorHidden;
         int screenHeight;
         int lastHour;
         DateTime lastCheckpointUtc;
@@ -136,9 +146,9 @@ namespace FlockDisplay
                     screenHeight = Display.main.systemHeight;
                     Screen.SetResolution(screenWidth, screenHeight, FullScreenMode.FullScreenWindow);
                     Cursor.visible = false;
+                    cursorHidden = true;
                 }
             }
-            aspect = (float)screenWidth / Mathf.Max(1, screenHeight);
 
             ranges = Ranges.Load(out rangesHash);
 
@@ -146,6 +156,7 @@ namespace FlockDisplay
             DrawMaterial.SetFloat("_Size", quadSize);
             DrawMaterial.SetFloat("_HueShift", hueShift);
             DrawMaterial.SetFloat("_MinPixels", minPixels);
+            DrawMaterial.SetFloat(IdSpeedScale, 1f);
 
             bool newSeed = relaunchWithNewSeed;
             relaunchWithNewSeed = false;
@@ -170,7 +181,7 @@ namespace FlockDisplay
             }
             else
             {
-                CalibrationEntry cached = recalibrate ? null : CalibrationCache.Load().Find(SystemInfo.graphicsDeviceName);
+                CalibrationEntry cached = recalibrate ? null : CalibrationCache.Load().Find(SystemInfo.graphicsDeviceName, rangesHash);
                 if (cached != null) BeginRun(cached.boidCount, "calibration cache");
                 else BeginCalibration();
             }
@@ -281,6 +292,7 @@ namespace FlockDisplay
             var entry = new CalibrationEntry
             {
                 gpuName = SystemInfo.graphicsDeviceName,
+                rangesHash = rangesHash,
                 boidCount = selected,
                 timestampUtc = DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture),
                 resolution = Screen.width + "x" + Screen.height,
@@ -317,6 +329,11 @@ namespace FlockDisplay
             sim.Bind(DrawMaterial);
             Radii = sim.Radii;
             PlaceCamera(Radii);
+
+            // Saved options apply to every run. Without them the run starts as rolled.
+            live = LiveSettings.TryLoad() ?? LiveSettings.FromRules(Rules);
+            sim.Settings = live;
+            options = new OptionsPanel(live, Rules, cursorHidden);
 
             if (!resumed)
             {
@@ -358,32 +375,51 @@ namespace FlockDisplay
 
         int DayCount(DateTime nowUtc) => Mathf.Max(0, (int)(nowUtc - LaunchUtc).TotalDays) + 1;
 
-        // Fixed camera on -Z, aimed at the origin, distance chosen so the ellipsoid fills frameFill of the frame.
+        // Fixed camera just inside the mass, looking across it at an angle.
+        // The position is given in units of the world radii so the view is the same at every boid count.
         void PlaceCamera(Vector3 radii)
         {
             if (targetCamera == null) return;
 
-            const float verticalFov = 40f;
-            float tv = frameFill * Mathf.Tan(0.5f * verticalFov * Mathf.Deg2Rad);
-            float th = tv * aspect;
-            // A line through the camera with slope t is tangent to an ellipse (a across, b along the view axis)
-            // when d^2 = a^2 / t^2 + b^2.
-            float dv = Mathf.Sqrt(radii.y * radii.y / (tv * tv) + radii.z * radii.z);
-            float dh = Mathf.Sqrt(radii.x * radii.x / (th * th) + radii.z * radii.z);
-            float distance = Mathf.Max(dv, dh);
-
+            Vector3 position = Vector3.Scale(cameraPosition, radii);
             targetCamera.orthographic = false;
-            targetCamera.fieldOfView = verticalFov;
-            targetCamera.transform.SetPositionAndRotation(new Vector3(0f, 0f, -distance), Quaternion.identity);
-            targetCamera.nearClipPlane = Mathf.Max(0.1f, distance - 4f * radii.z);
-            targetCamera.farClipPlane = distance + 4f * radii.z;
+            targetCamera.fieldOfView = cameraFov;
+            targetCamera.transform.SetPositionAndRotation(position, Quaternion.Euler(cameraEuler));
+            targetCamera.nearClipPlane = 0.1f;
+            targetCamera.farClipPlane = position.magnitude + 2f * Mathf.Max(radii.x, radii.y, radii.z);
         }
+
+#if UNITY_EDITOR
+        // Green: attractor, with its shell (half the reach) drawn inside. Red: repeller. Yellow: the breaker.
+        void OnDrawGizmos()
+        {
+            if (!showFieldGizmos || sim == null || CurrentPhase != Phase.Running) return;
+
+            for (int slot = 0; slot < sim.FieldSlotCount; slot++)
+            {
+                Vector3 position = sim.FieldSlotPosition(slot);
+                float reach = sim.FieldSlotReach(slot);
+                bool attracts = sim.FieldSlotStrength(slot) > 0f;
+
+                Gizmos.color = sim.FieldSlotIsBreaker(slot) ? Color.yellow : attracts ? Color.green : Color.red;
+                Gizmos.DrawWireSphere(position, reach);
+                Gizmos.DrawSphere(position, reach * 0.03f);
+                if (attracts && sim.FieldShell > 0f) Gizmos.DrawWireSphere(position, reach * sim.FieldShell);
+            }
+        }
+#endif
 
         void Update()
         {
             var keyboard = Keyboard.current;
             if (keyboard != null && keyboard.escapeKey.wasPressedThisFrame)
             {
+                // Escape closes the options panel first.
+                if (options != null && options.IsOpen)
+                {
+                    options.Close();
+                    return;
+                }
                 Application.Quit(0);
                 return;
             }
@@ -398,6 +434,7 @@ namespace FlockDisplay
             if (keyboard != null)
             {
                 if (keyboard.f1Key.wasPressedThisFrame) caption.Visible = !caption.Visible;
+                if (keyboard.f2Key.wasPressedThisFrame) options.Toggle();
 
                 // F5 held for 2 seconds: delete the checkpoints and start a new run with a new seed.
                 if (keyboard.f5Key.isPressed)
@@ -419,6 +456,9 @@ namespace FlockDisplay
 
             frameTimes[frameCursor] = Time.unscaledDeltaTime * 1000f;
             frameCursor = (frameCursor + 1) % FrameWindow;
+
+            options.Tick(Time.unscaledDeltaTime);
+            DrawMaterial.SetFloat(IdSpeedScale, live.boidSpeed);
 
             sim.Step(FrameIndex);
             FrameIndex++;
@@ -498,6 +538,7 @@ namespace FlockDisplay
             sim?.Dispose();
             sim = null;
             caption?.Destroy();
+            options?.Destroy();
             if (DrawMaterial != null) Destroy(DrawMaterial);
         }
 

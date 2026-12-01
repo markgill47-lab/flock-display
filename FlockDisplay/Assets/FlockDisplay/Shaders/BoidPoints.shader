@@ -38,6 +38,7 @@ Shader "FlockDisplay/BoidPoints"
             float _Size;
             float _Intensity;
             float _HueShift;
+            float _SpeedScale;
             float _MinPixels;
 
             struct Varyings
@@ -62,7 +63,7 @@ Shader "FlockDisplay/BoidPoints"
                 SpeciesParams sp = _Species[b.species];
 
                 // Hue shifts with speed.
-                float speed = length(b.velocity);
+                float speed = length(b.velocity) / max(_SpeedScale, 1e-5);
                 float t     = saturate((speed - sp.minSpeed) / max(sp.maxSpeed - sp.minSpeed, 1e-5));
                 float hue   = frac(sp.baseHue + _HueShift * (t - 0.5));
                 float3 rgb  = HsvToRgb(float3(hue, 0.85, 1.0));

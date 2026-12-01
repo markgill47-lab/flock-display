@@ -9,6 +9,7 @@ namespace FlockDisplay
     public sealed class CalibrationEntry
     {
         public string gpuName;
+        public string rangesHash;
         public int boidCount;
         public string timestampUtc;
         public string resolution;
@@ -41,10 +42,14 @@ namespace FlockDisplay
             return new CalibrationCache();
         }
 
-        public CalibrationEntry Find(string gpuName)
+        /// <summary>
+        /// The ranges change the cost of a step (a larger perception radius means more neighbors),
+        /// so an entry measured with a different ranges.json does not count.
+        /// </summary>
+        public CalibrationEntry Find(string gpuName, string rangesHash)
         {
             foreach (CalibrationEntry entry in entries)
-                if (entry.gpuName == gpuName && entry.boidCount > 0) return entry;
+                if (entry.gpuName == gpuName && entry.rangesHash == rangesHash && entry.boidCount > 0) return entry;
             return null;
         }
 

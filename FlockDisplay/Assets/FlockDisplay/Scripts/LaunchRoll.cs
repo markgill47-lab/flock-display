@@ -19,6 +19,25 @@ namespace FlockDisplay
         public float alignmentWeight;
     }
 
+    /// <summary>
+    /// An invisible point that acts on every boid within its reach: an attractor, a repeller or a breaker.
+    /// It swings along each axis on its own sine.
+    /// </summary>
+    [Serializable]
+    public sealed class FieldPoint
+    {
+        /// <summary>Peak acceleration, always positive. The kind of point decides the direction.</summary>
+        public float strength;
+        /// <summary>Reach as a fraction of the smallest world radius.</summary>
+        public float radius;
+        /// <summary>Seconds per full swing, per axis.</summary>
+        public Vector3 period;
+        /// <summary>Starting phase per axis, in turns (0 to 1).</summary>
+        public Vector3 phase;
+        /// <summary>Breakers only: seconds to travel from one waypoint to the next.</summary>
+        public float legSeconds;
+    }
+
     /// <summary>Every rule of one run. Rolled once at launch and never changed afterwards.</summary>
     [Serializable]
     public sealed class FlockRules
@@ -31,6 +50,16 @@ namespace FlockDisplay
         public float noiseAmplitude;
         public float boundsStrength;
         public float density;
+        // The pools always hold the most points of each kind the options panel can switch on.
+        // The counts say how many of each a run starts with. All may be null or zero in old run records.
+        public FieldPoint[] attractors;
+        public FieldPoint[] repellers;
+        public FieldPoint[] breakers;
+        public int attractorCount;
+        public int repellerCount;
+        public int breakerCount;
+        public float fieldPointTravel;
+        public float fieldPointShell;
 
         public float MaxPerceptionRadius
         {
@@ -86,8 +115,13 @@ namespace FlockDisplay
         ///  3. one rotation of the hue wheel (base hues are evenly spaced, then rotated)
         ///  4. for each species in order: perceptionRadius, separationRadius, minSpeed, maxSpeed, maxForce,
         ///     visionCosine, separationWeight, cohesionWeight, alignmentWeight
-        ///  5. the affinity matrix, row by row (a outer, b inner)
+        ///  5. the affinity matrix, row by row (a outer, b inner). A same-species entry is one draw.
+        ///     A cross-species entry is two draws: the magnitude, then the sign.
         ///  6. the alignment matrix, row by row
+        ///  7. the starting counts: attractors, repellers, breakers
+        ///  8. the attractor pool, then the repeller pool, each point: radius, strength,
+        ///     the period on x, y, z, the phase on x, y, z
+        ///  9. the breaker pool, each point: radius, strength, leg seconds, the period on x, y, z, the phase on x, y, z
         /// </summary>
         public static FlockRules Roll(uint seed, Ranges ranges)
         {
@@ -141,16 +175,64 @@ namespace FlockDisplay
             }
 
             // 5: asymmetric, every ordered pair is rolled independently.
+            // A cross-species pair draws a magnitude, then a sign.
             for (int a = 0; a < n; a++)
+            {
                 for (int b = 0; b < n; b++)
-                    rules.affinity[a * n + b] = rng.Range(a == b ? ranges.affinitySame : ranges.affinityOther);
+                {
+                    if (a == b)
+                    {
+                        rules.affinity[a * n + b] = rng.Range(ranges.affinitySame);
+                    }
+                    else
+                    {
+                        float magnitude = rng.Range(ranges.affinityOtherMagnitude);
+                        bool attract = rng.NextFloat() < ranges.affinityOtherAttractChance;
+                        rules.affinity[a * n + b] = attract ? magnitude : -magnitude;
+                    }
+                }
+            }
 
             // 6
             for (int a = 0; a < n; a++)
                 for (int b = 0; b < n; b++)
                     rules.alignment[a * n + b] = rng.Range(a == b ? ranges.alignmentSame : ranges.alignmentOther);
 
+            // 7
+            rules.attractorCount = rng.Range(ranges.attractorCount);
+            rules.repellerCount = rng.Range(ranges.repellerCount);
+            rules.breakerCount = rng.Range(ranges.breakerCount);
+            rules.fieldPointTravel = ranges.fieldPointTravel;
+            rules.fieldPointShell = ranges.fieldPointShell;
+
+            // 8
+            rules.attractors = RollPool(ref rng, ranges, FlockSim.MaxAttractors, false);
+            rules.repellers = RollPool(ref rng, ranges, FlockSim.MaxRepellers, false);
+
+            // 9
+            rules.breakers = RollPool(ref rng, ranges, FlockSim.MaxBreakers, true);
+
             return rules;
+        }
+
+        static FieldPoint[] RollPool(ref SeededRandom rng, Ranges ranges, int size, bool breaker)
+        {
+            var pool = new FieldPoint[size];
+            for (int i = 0; i < size; i++)
+            {
+                var point = new FieldPoint();
+                point.radius = rng.Range(breaker ? ranges.breakerRadius : ranges.fieldPointRadius);
+                point.strength = rng.Range(breaker ? ranges.breakerStrength : ranges.fieldPointStrength);
+                if (breaker) point.legSeconds = rng.Range(ranges.breakerLegSeconds);
+                point.period.x = rng.Range(ranges.fieldPointPeriodSeconds);
+                point.period.y = rng.Range(ranges.fieldPointPeriodSeconds);
+                point.period.z = rng.Range(ranges.fieldPointPeriodSeconds);
+                point.phase.x = rng.NextFloat();
+                point.phase.y = rng.NextFloat();
+                point.phase.z = rng.NextFloat();
+                pool[i] = point;
+            }
+            return pool;
         }
     }
 }

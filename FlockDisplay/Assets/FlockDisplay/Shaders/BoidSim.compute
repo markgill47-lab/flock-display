@@ -41,6 +41,13 @@ float3 _Radii;
 float  _BoundsStrength;
 float  _NoiseAmplitude;
 
+#define MAX_FIELD_POINTS 10   // 4 attractors, 4 repellers, 2 breakers
+uint   _FieldCount;
+float  _SpeedScale;    // options panel: multiplies the speed limits of every species
+float  _FieldShell;   // inner radius of an attractor as a fraction of its reach, 0 to 0.9
+float4 _FieldPositions[MAX_FIELD_POINTS];   // xyz = position this step, w = reach
+float4 _FieldStrengths[MAX_FIELD_POINTS];   // x = peak acceleration, positive attracts, negative repels
+
 // Prefix sum uniforms.
 uint  _ScanSrcOffset;
 uint  _ScanSrcCount;
@@ -315,6 +322,26 @@ void Steer(uint3 id : SV_DispatchThreadID)
     if (ql > 1.0)
         accel -= normalize(p) * _BoundsStrength * (ql - 1.0);
 
+    // Field points. Every force is zero at the edge of the reach.
+    // A repeller pushes harder the closer a boid is, which clears a hollow around it.
+    // An attractor pulls toward a shell at _FieldShell of its reach and pushes out from inside it.
+    // With _FieldShell at 0 it pulls to the center, hardest at half the reach and fading to zero at the center.
+    for (uint k = 0u; k < _FieldCount; k++)
+    {
+        float3 toPoint = _FieldPositions[k].xyz - p;
+        float  reach   = _FieldPositions[k].w;
+        float  dist    = length(toPoint);
+        if (dist >= reach || dist < EPS) continue;
+
+        float strength = _FieldStrengths[k].x;
+        float x        = dist / reach;
+        float pull;    // positive is toward the point
+        if (strength <= 0.0)       pull = strength * (1.0 - x);
+        else if (x < _FieldShell)  pull = -strength * (1.0 - x / _FieldShell);
+        else                       pull = strength * 4.0 * (x - _FieldShell) * (1.0 - x) / ((1.0 - _FieldShell) * (1.0 - _FieldShell));
+        accel += pull * toPoint / dist;
+    }
+
     accel += _NoiseAmplitude * RandomUnit(Hash3(i, _FrameIndex, _Seed ^ 0xB5297A4Du));
 
     float aLen = length(accel);
@@ -322,8 +349,8 @@ void Steer(uint3 id : SV_DispatchThreadID)
 
     v += accel * DT;
     float s2 = length(v);
-    if (s2 > EPS) v *= clamp(s2, sp.minSpeed, sp.maxSpeed) / s2;
-    else          v = fwd * sp.minSpeed;
+    if (s2 > EPS) v *= clamp(s2, sp.minSpeed * _SpeedScale, sp.maxSpeed * _SpeedScale) / s2;
+    else          v = fwd * sp.minSpeed * _SpeedScale;
     p += v * DT;
 
     Boid result;
